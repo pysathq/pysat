@@ -1110,7 +1110,17 @@ static void sigint_handler(int signum)
 //=============================================================================
 static int pyint_to_cint(PyObject *i_obj)
 {
-	return PyLong_AsLong(i_obj);
+	long v = PyLong_AsLong(i_obj);
+
+	if (v == -1 && PyErr_Occurred())
+		return 0;
+
+	if (v > INT_MAX || v < -INT_MAX) {
+		PyErr_SetString(PyExc_ValueError, "integer out of range");
+		return 0;
+	}
+
+	return (int)v;
 }
 
 // PyInt_fromLong()
