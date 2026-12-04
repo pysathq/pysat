@@ -695,3 +695,19 @@ def test_clausify_rounds_decimal_bounds_down():
     x = Integer('x', 0, 3, encoding='order', numeric='decimal')
     eng = IntegerEngine([x], [3 * x <= Decimal(-2)])
     assert _enum_models_cnf(eng, [x]) == set()
+
+
+@pytest.mark.parametrize('solver_name', engine_solvers)
+def test_reified_constraints_in_second_engine(solver_name):
+    x = Integer('x', 0, 1)
+    y = Integer('y', 0, 1)
+
+    vars = [x, y]
+    expected = {(0, 1), (1, 0)}
+
+    for _ in range(2):
+        eng = IntegerEngine([x, y], adaptive=False)
+        eng.add_linear(x - y != 0)
+
+        assert _enum_models_engine(eng, vars, solver_name) == expected, 'Second engine mismatch [engine]'
+        assert _enum_models_cnf(eng, vars) == expected, 'Second engine mismatch [solver]'
