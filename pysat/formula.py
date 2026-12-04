@@ -3994,6 +3994,11 @@ class CNF(Formula, object):
         negated.auxvars = []
         negated.enclits = []
 
+        # an empty clause is falsified by every assignment,
+        # which makes the negation of the formula a tautology
+        if any(not cl for cl in self.clauses):
+            return negated
+
         for cl in self.clauses:
             auxv = -cl[0]
             if len(cl) > 1:
