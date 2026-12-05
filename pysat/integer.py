@@ -1848,14 +1848,9 @@ class IntegerEngine(BooleanEngine):
             return
 
         rkey = ('lin_le', (ltup, wtup, bound))
-        if self.vpool is None:
-            self.vpool = Formula.export_vpool()
-
-        if rkey in self.vpool.obj2id:
-            return self.vpool.id(rkey)
-
         selv = self._get_selv(rkey)
-        self._guard_linear(selv, parts)
+        if self._is_new_constr(rkey, selv):
+            self._guard_linear(selv, parts)
         return selv
 
     def _reify_lin_conj(self, conss, key):
