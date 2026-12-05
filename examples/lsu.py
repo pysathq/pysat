@@ -164,8 +164,8 @@ class LSU:
             # (ITotalizer must be extended to support PB constraints first)
             self.topv += 1
             selv = self.topv
-            cl.append(self.topv)
-            self.oracle.add_clause(cl)
+            # the selector is added to a copy: the input formula must stay intact
+            self.oracle.add_clause(cl + [self.topv])
             self.sels.append(selv)
 
         if self.verbose > 1:

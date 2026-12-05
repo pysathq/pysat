@@ -3994,6 +3994,11 @@ class CNF(Formula, object):
         negated.auxvars = []
         negated.enclits = []
 
+        # an empty clause is falsified by every assignment,
+        # which makes the negation of the formula a tautology
+        if any(not cl for cl in self.clauses):
+            return negated
+
         for cl in self.clauses:
             auxv = -cl[0]
             if len(cl) > 1:
@@ -4074,7 +4079,10 @@ class CNF(Formula, object):
             self.encoded = clauses
             self.auxvars = auxvars
             self.enclits = enclits
-            self.nv = self.name
+
+            # the name of a single unit clause is its literal, which can be
+            # negative; nv must stay the largest variable id in any case
+            self.nv = abs(self.name) if isinstance(self.name, int) else self.name
 
     def _atoms(self, dest):
         """
