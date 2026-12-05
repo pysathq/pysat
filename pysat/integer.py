@@ -972,6 +972,14 @@ class LinearExpr:
 
         return NotImplemented, None
 
+    def _integral(self):
+        """
+            Check if the expression can only take integer values, i.e. if
+            its constant and all its coefficients are integers.
+        """
+
+        return all(IntegerEngine._intlike(c) for c in [self.const, *self.terms.values()])
+
     def bounds(self):
         """
             Compute a (min, max) pair for the expression over variable domains.
@@ -1131,6 +1139,9 @@ class LinearExpr:
         if expr:
             return (self - expr) <= -1
 
+        if self._integral():
+            return self <= math.ceil(val) - 1
+
         if self.numeric == 'decimal':
             return self <= val.next_minus()
 
@@ -1147,6 +1158,9 @@ class LinearExpr:
 
         if expr:
             return (self - expr) >= 1
+
+        if self._integral():
+            return self >= math.floor(val) + 1
 
         if self.numeric == 'decimal':
             return self >= val.next_plus()

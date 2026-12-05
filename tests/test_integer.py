@@ -180,6 +180,21 @@ def test_operator_constraints(solver_name):
 
 
 @pytest.mark.parametrize('solver_name', engine_solvers)
+@pytest.mark.parametrize('encoding', ['direct', 'order', 'coupled'])
+def test_strict_constant_bounds(solver_name, encoding):
+    x = Integer('x', 0, 4, encoding=encoding)
+    eng = IntegerEngine([x], adaptive=False)
+
+    eng.add_linear(x > 1)
+    eng.add_linear(2 * x < 7)
+
+    vars = [x]
+    expected = {(2,), (3,)}
+    assert _enum_models_engine(eng, vars, solver_name) == expected, 'Strict bounds mismatch [engine]'
+    assert _enum_models_cnf(eng, vars) == expected, 'Strict bounds mismatch [solver]'
+
+
+@pytest.mark.parametrize('solver_name', engine_solvers)
 def test_abs_eq_constraint(solver_name):
     x = Integer('x', -2, 2)
     eng = IntegerEngine([x], adaptive=False)
