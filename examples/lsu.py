@@ -285,7 +285,7 @@ class LSU:
         cost = 0
 
         for i, cl in enumerate(formula.soft):
-            cost += formula.wght[i] if all(l not in model_set for l in filter(lambda l: abs(l) <= self.formula.nv, cl)) else 0
+            cost += formula.wght[i] if all(l not in model_set for l in cl) else 0
 
         return cost
 

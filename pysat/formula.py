@@ -4082,7 +4082,7 @@ class CNF(Formula, object):
 
             # the name of a single unit clause is its literal, which can be
             # negative; nv must stay the largest variable id in any case
-            self.nv = abs(self.name) if isinstance(self.name, int) else self.name
+            self.nv = abs(self.name)
 
     def _atoms(self, dest):
         """
