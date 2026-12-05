@@ -175,7 +175,9 @@ class MCSls(object):
 
         for cl in formula.soft:
             new_cl = cl[:]
-            if len(cl) > 1 or cl[0] < 0:
+            # a unit soft clause can serve as its own selector unless an
+            # identical one has already taken it (selectors must be unique)
+            if len(cl) > 1 or cl[0] < 0 or cl[0] in self.smap:
                 self.topv += 1
                 sel = self.topv
 
@@ -277,7 +279,7 @@ class MCSls(object):
         else:
             # soft clauses should be augmented with a selector
             sel = cl[0]
-            if len(cl) > 1 or cl[0] < 0:
+            if len(cl) > 1 or cl[0] < 0 or cl[0] in self.smap:
                 self.topv += 1
                 sel = self.topv
 
