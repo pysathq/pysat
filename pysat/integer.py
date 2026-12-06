@@ -157,6 +157,18 @@
     float and decimal coefficients must not be mixed in the same constraints,
     hence one cannot mix integers with float and decimal numeric modes.
 
+    .. warning::
+
+        Since floats are binary approximations of decimal numbers, e.g.
+        ``0.1`` is not exactly one tenth, so the arithmetic used to build and
+        propagate constraints is subject to rounding. As a result, constraints
+        with fractional float coefficients or bounds may be decided
+        incorrectly, especially if they are reified. (Integer coefficients are
+        exact in both modes.) For fractional coefficients, use
+        ``numeric='decimal'`` with :class:`decimal.Decimal` values, e.g.
+        ``Decimal('0.1')``, which are exact as long as the numbers fit the
+        precision of the decimal context (28 significant digits by default).
+
     Below is a compact 4x4 Sudoku example (digits 1..4). It demonstrates
     direct-encoded integer variables, AllDifferent constraints, and the use
     of the propagator. This is intentionally lightweight and meant to be
@@ -222,6 +234,7 @@
 #==============================================================================
 from collections import defaultdict
 from decimal import Decimal
+from fractions import Fraction
 import math
 import numbers
 
@@ -1137,15 +1150,13 @@ class LinearExpr:
             return NotImplemented
 
         if expr:
-            return (self - expr) <= -1
+            return (self - expr) < 0
 
-        if self._integral():
-            return self <= math.ceil(val) - 1
+        constr = self <= val
+        if self._trivial(constr):
+            return constr
 
-        if self.numeric == 'decimal':
-            return self <= val.next_minus()
-
-        return self <= math.nextafter(float(val), float('-inf'))
+        return self._strict(constr, val)
 
     def __gt__(self, other):
         """
@@ -1157,15 +1168,63 @@ class LinearExpr:
             return NotImplemented
 
         if expr:
-            return (self - expr) >= 1
+            return (self - expr) > 0
 
+        constr = self >= val
+        if self._trivial(constr):
+            return constr
+
+        # self >= val is built as (-self) <= -val
+        return (-self)._strict(constr, -val)
+
+    @staticmethod
+    def _trivial(constr):
+        """
+            Check if a ``'linear'`` constraint is trivially satisfied or
+            falsified, e.g. due to an infinite bound. The weights are
+            non-negative, so the sum lies within ``[0, sum(weights)]``.
+        """
+
+        _, bound, weights = constr[1]
+        return bound > sum(weights.values()) or bound < 0
+
+    def _strict(self, constr, val):
+        """
+            Turn constraint ``self <= val`` into ``self < val``. The sum of
+            the linearized constraint is a multiple of ``1 / den``, where
+            ``den`` is the common denominator of the coefficients of
+            variables with more than one value. Hence ``< val`` is the same
+            as ``<=`` the largest such multiple below the exact bound.
+        """
+
+        lits, _, weights = constr[1]
+
+        # integer coefficients => den is 1 and the bound is exact
         if self._integral():
-            return self >= math.floor(val) + 1
+            bound = math.ceil(val) - 1 - self.const
+            for var, coeff in self.terms.items():
+                bound -= min(coeff * var.lb, coeff * var.ub)
 
-        if self.numeric == 'decimal':
-            return self >= val.next_plus()
+            return ('linear', [lits, bound, weights])
 
-        return self >= math.nextafter(float(val), float('inf'))
+        # exact bound, i.e. val - const + shift
+        bound, den = Fraction(val) - Fraction(self.const), 1
+        for var, coeff in self.terms.items():
+            coeff = Fraction(coeff)
+            bound -= min(coeff * var.lb, coeff * var.ub)
+            if var.lb != var.ub:
+                den = den * coeff.denominator // math.gcd(den, coeff.denominator)
+
+        # computing the largest multiple of 1 / den below the bound
+        bound = Fraction(math.ceil(bound * den) - 1, den)
+        if bound.denominator == 1:
+            bound = int(bound)
+        elif self.numeric == 'decimal':
+            bound = Decimal(bound.numerator) / bound.denominator
+        else:
+            bound = float(bound)
+
+        return ('linear', [lits, bound, weights])
 
     def __eq__(self, other):
         """
@@ -1728,9 +1787,9 @@ class IntegerEngine(BooleanEngine):
                     lkeys = tuple(sorted(self._linear_key(c)[:3] for c in constr[1]))
                     return self._add_lin_list(constr[1], ('lin_eq', lkeys), reified)
 
-                # ne_linear: (left - right <= -1) OR (left - right >= 1)
+                # ne_linear: (left - right < 0) OR (left - right > 0)
                 diff = constr[1] - constr[2]
-                c1, c2 = diff <= -1, diff >= 1
+                c1, c2 = diff < 0, diff > 0
                 lks = sorted([self._linear_key(c1)[:3], self._linear_key(c2)[:3]])
 
                 key = ('lin_ne', tuple(lks))
@@ -1776,6 +1835,18 @@ class IntegerEngine(BooleanEngine):
             return False
 
         self._lcons_seen.add(key)
+
+        # trivial constraints, e.g. with an infinite bound or no literals
+        _, wtup, bound = key
+        if bound < 0:
+            # the weights are non-negative => unsatisfiable
+            self._add_clause([])
+            return False
+
+        if not wtup or bound > sum(wtup):
+            # the constraint is unfalsifiable
+            return False
+
         self._lcons.append(constr)
         return True
 
@@ -2299,14 +2370,22 @@ class IntegerEngine(BooleanEngine):
                 continue
 
             # the weights are not all the same => PB constraint
-            # first checking the bound and literal weights for being int-like
-            if not self._intlike(bound):
-                raise ValueError('PB encoding requires integer bound')
             if any(l not in weights for l in lits):
                 raise ValueError('PB encoding requires explicit weights for all literals')
             wlist = [weights[l] for l in lits]
-            if not all(self._intlike(w) for w in wlist):
-                raise ValueError('PB encoding requires integer weights')
+
+            # fractional decimals are scaled to integers exactly
+            if not self._intlike(bound) or not all(self._intlike(w) for w in wlist):
+                if any(isinstance(v, float) for v in wlist + [bound]):
+                    raise ValueError('PB encoding requires integer bound and weights')
+
+                den = 1
+                for w in wlist:
+                    d = Fraction(w).denominator
+                    den = den * d // math.gcd(den, d)
+
+                bound = math.floor(Fraction(bound) * den)
+                wlist = [int(Fraction(w) * den) for w in wlist]
 
             bound_int = int(bound) if not isinstance(bound, Decimal) else int(bound)
             wlist = [int(w) if not isinstance(w, Decimal) else int(w)

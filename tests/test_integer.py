@@ -195,6 +195,90 @@ def test_strict_constant_bounds(solver_name, encoding):
 
 
 @pytest.mark.parametrize('solver_name', engine_solvers)
+@pytest.mark.parametrize('numeric', ['float', 'decimal'])
+def test_strict_fractional_bounds(solver_name, numeric):
+    half = Decimal('0.5') if numeric == 'decimal' else 0.5
+    x = Integer('x', 0, 3, encoding='order', numeric=numeric)
+    y = Integer('y', -1, 2, encoding='order', numeric=numeric)
+    eng = IntegerEngine([x, y], adaptive=False)
+
+    # order encoding => common weight 0.5, hence clausifiable
+    eng.add_linear(half * x > 0)
+    eng.add_linear(half * x < half * y)
+
+    vars = [x, y]
+    expected = {(1, 2)}
+    assert _enum_models_engine(eng, vars, solver_name) == expected, 'Strict fractional bounds mismatch [engine]'
+    assert _enum_models_cnf(eng, vars) == expected, 'Strict fractional bounds mismatch [solver]'
+
+    # direct encoding => weights 0.5, 1, 1.5, 2; the
+    # strict bound has to survive the reification
+    z = Integer('z', 0, 4, numeric=numeric)
+    eng = IntegerEngine([z], adaptive=False)
+    sel = eng.add_linear(half * z > 1, reified=True)
+
+    expected = {(3,), (4,)}
+    assert _enum_models_engine_assuming(eng, [z], [sel], solver_name) == expected, 'Reified strict bound mismatch [engine]'
+
+    # a fractional coefficient of a single-value
+    # variable => integer weights and bound
+    w = Integer('w', 1, 1, numeric=numeric)
+    eng = IntegerEngine([z, w], adaptive=False)
+    eng.add_linear(z + 3 * half * w < 2 + 3 * half)
+
+    expected = {(0, 1), (1, 1)}
+    assert _enum_models_engine(eng, [z, w], solver_name) == expected, 'Single-value strict bound mismatch [engine]'
+    assert _enum_models_cnf(eng, [z, w]) == expected, 'Single-value strict bound mismatch [solver]'
+
+
+@pytest.mark.parametrize('solver_name', engine_solvers)
+def test_fractional_decimal(solver_name):
+    tenth = Decimal('0.1')
+    x = Integer('x', 0, 3, encoding='order', numeric='decimal')
+    y = Integer('y', 0, 3, numeric='decimal')
+
+    # reified => weights 0.1 and that of the selector
+    eng = IntegerEngine([x], adaptive=False)
+    sel = eng.add_linear(tenth * x > tenth, reified=True)
+
+    expected = {(2,), (3,)}
+    assert _enum_models_engine_assuming(eng, [x], [sel], solver_name) == expected, 'Reified decimal bound mismatch [engine]'
+
+    # the difference of the two sides is not an integer
+    eng = IntegerEngine([x, y], adaptive=False)
+    eng.add_linear(tenth * x != tenth * y)
+
+    expected = {(a, b) for a in range(4) for b in range(4) if a != b}
+    assert _enum_models_engine(eng, [x, y], solver_name) == expected, 'Fractional != mismatch [engine]'
+    assert _enum_models_cnf(eng, [x, y]) == expected, 'Fractional != mismatch [solver]'
+
+
+@pytest.mark.parametrize('solver_name', engine_solvers)
+def test_trivial_constraints(solver_name):
+    x = Integer('x', 0, 2)
+    y = Integer('y', 1, 1)
+    vars = [x, y]
+    inf = float('inf')
+
+    # unfalsifiable constraints, incl. those over a single-value domain
+    eng = IntegerEngine(vars, adaptive=False)
+    for constr in [x < inf, x <= inf, x > -inf, y <= 1, x + y <= 2]:
+        eng.add_linear(constr)
+
+    expected = {(0, 1), (1, 1)}
+    assert _enum_models_engine(eng, vars, solver_name) == expected, 'Trivial constraints mismatch [engine]'
+    assert _enum_models_cnf(eng, vars) == expected, 'Trivial constraints mismatch [solver]'
+
+    # unsatisfiable constraints
+    for constr in [x > inf, x < -inf, y >= 2]:
+        eng = IntegerEngine(vars, adaptive=False)
+        eng.add_linear(constr)
+
+        assert _enum_models_engine(eng, vars, solver_name) == set(), 'Unsatisfiable constraint mismatch [engine]'
+        assert _enum_models_cnf(eng, vars) == set(), 'Unsatisfiable constraint mismatch [solver]'
+
+
+@pytest.mark.parametrize('solver_name', engine_solvers)
 def test_abs_eq_constraint(solver_name):
     x = Integer('x', -2, 2)
     eng = IntegerEngine([x], adaptive=False)

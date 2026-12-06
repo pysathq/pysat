@@ -1,3 +1,4 @@
+from decimal import Decimal
 from pysat.card import *
 from pysat.engines import *
 from pysat.formula import CNF, CNFPlus
@@ -95,3 +96,20 @@ def test_native_card_bootstrap(solver_name):
         nof_models = sum(1 for model in solver.enum_models())
 
     assert nof_models == encoded_count(solver_name, list(range(1, 6)))
+
+
+@pytest.mark.parametrize('solver_name', ['cadical195', 'cadical300', 'minisatep'])
+@pytest.mark.parametrize('bound, sat', [(Decimal('-0.5'), False), (Decimal('Infinity'), True)])
+def test_decimal_bound(solver_name, bound, sat):
+    """
+        A Decimal bound has to be rounded down, not towards zero, when the
+        constraint is reduced to a cardinality one.
+    """
+
+    weights = {1: Decimal('1.5'), 2: Decimal('1.5')}
+    engine = BooleanEngine([('linear', [[1, 2], bound, weights])])
+
+    with Solver(name=solver_name, bootstrap_with=[[-1], [-2]]) as solver:
+        solver.connect_propagator(engine)
+        engine.setup_observe(solver)
+        assert solver.solve() == sat

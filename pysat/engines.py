@@ -173,7 +173,13 @@ class LinearConstraint:
 
         if min(self.wght.values()) == max(self.wght.values()):
             if self.wght[self.lits[0]] != 1:
+                unsat = self.rbnd < 0
                 self.rbnd //= self.wght[self.lits[0]]
+
+                # Decimal's // rounds towards zero, so a negative
+                # bound, i.e. an unsatisfiable constraint, may become 0
+                if unsat and self.rbnd >= 0:
+                    self.rbnd = -1
                 self.wght = {l: 1 for l in lits}
 
             # unweighted / cardinality propagation
