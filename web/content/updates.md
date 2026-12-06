@@ -10,6 +10,17 @@ then to keep it up-to-date is good idea.
 
 <!-- # Changelog and more -->
 
+## 6.12.2026 (*1.9.dev26*)
+
+-   Fixed a bug in `.to_alien()` (thanks to [0xeriiic](https://github.com/0xeriiic)).
+-   Fixed a bug in strict integer inequality handling (thanks to [0xeriiic](https://github.com/0xeriiic)).
+-   Fixed a bug in shared integer handling (thanks to [0xeriiic](https://github.com/0xeriiic)).
+-   Fixed a bug in MCSls (thanks to [arnab-007](https://github.com/arnab-007)).
+-   Fixed a bug in LBX (thanks to [arnab-007](https://github.com/arnab-007)).
+-   Fixed two bugs in `pysat.formula` (thanks to [arnab-007](https://github.com/arnab-007)).
+-   Added a number of new tests (thanks to [arnab-007](https://github.com/arnab-007)).
+-   A few more issues in `BooleanEngine` and `Integer`.
+
 ## 24.11.2026 (*1.9.dev25*)
 
 -   Fixed zero-hashed pairs in `seqcounter.hh`.
