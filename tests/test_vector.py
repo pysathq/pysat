@@ -276,3 +276,378 @@ def test_lex_vpool(method, compare):
     cnf = check(method, compare, a, b, vpool=pool)
     assert helper_vars(cnf, a, b) == [7]
     assert cnf.nv == pool.top == 7
+
+
+def is_subset(left, right):
+    """
+        Whether vector ``left`` is a subset of vector ``right``, i.e.
+        ``right`` is true wherever ``left`` is.
+    """
+
+    for x, y in zip(left, right):
+        if x and not y:
+            return False
+
+    return True
+
+
+def is_proper_subset(left, right):
+    """
+        Whether vector ``left`` is a subset of vector ``right`` and the two
+        vectors differ.
+    """
+
+    return is_subset(left, right) and left != right
+
+
+def test_subset_example():
+    # the examples from the docstring of subset
+    assert VecEnc.subset([1, 2], [3, 4]).clauses == [[-1, 3], [-2, 4]]
+
+    cnf = VecEnc.subset([1, 2], [3, 4], strict=True)
+    assert cnf.clauses[2:] == [[-5, -1], [-5, 3], [-6, -2], [-6, 4], [5, 6]]
+    assert cnf.nv == 6
+
+
+@pytest.mark.parametrize('strict', [False, True])
+@pytest.mark.parametrize('n', range(5))
+def test_subset(strict, n):
+    # n = 0 included: two empty vectors are equal, so the empty vector is a
+    # subset of itself, but not a proper one
+    a, b = vectors(n, n)
+    compare = is_proper_subset if strict else is_subset
+
+    check(VecEnc.subset, compare, a, b, strict=strict)
+
+
+@pytest.mark.parametrize('strict', [False, True])
+def test_subset_shared_variables(strict):
+    compare = is_proper_subset if strict else is_subset
+
+    check(VecEnc.subset, compare, [1, -2, 3], [1, 2, -1], strict=strict)
+    check(VecEnc.subset, compare, [1, -2], [1, -2], strict=strict)
+
+
+def test_subset_numbering():
+    a, b = vectors(3, 3)
+
+    # the non-strict encoding has no helper variables
+    cnf = VecEnc.subset(a, b, top_id=20)
+    assert helper_vars(cnf, a, b) == []
+    assert cnf.nv == 20
+
+    # the strict one has one per position, right after top_id
+    cnf = VecEnc.subset(a, b, strict=True, top_id=20)
+    assert helper_vars(cnf, a, b) == [21, 22, 23]
+    assert cnf.nv == 23
+
+    # with a pool, occupied ranges are skipped and the pool moves on
+    pool = IDPool(occupied=[[7, 10]])
+    cnf = VecEnc.subset(a, b, strict=True, vpool=pool)
+    assert helper_vars(cnf, a, b) == [11, 12, 13]
+    assert cnf.nv == pool.top == 13
+
+    with pytest.raises(AssertionError):
+        VecEnc.subset(a, b, top_id=5, vpool=IDPool())
+
+
+@pytest.mark.parametrize('a, b', NOT_LITERALS)
+def test_subset_not_literals(a, b):
+    with pytest.raises(ValueError):
+        VecEnc.subset(a, b)
+
+
+def test_subset_different_lengths():
+    with pytest.raises(ValueError):
+        VecEnc.subset([1, 2], [3])
+
+def is_disjoint(left, right):
+    """
+        Whether vectors ``left`` and ``right`` are never both true at the
+        same position.
+    """
+
+    for x, y in zip(left, right):
+        if x and y:
+            return False
+
+    return True
+
+
+def test_disjoint_example():
+    # the example from the docstring of disjoint
+    cnf = VecEnc.disjoint([1, 2, 3], [4, 5, 6])
+    assert cnf.clauses == [[-1, -4], [-2, -5], [-3, -6]]
+    assert cnf.nv == 6
+
+
+@pytest.mark.parametrize('n', range(5))
+def test_disjoint(n):
+    a, b = vectors(n, n)
+    check(VecEnc.disjoint, is_disjoint, a, b)
+
+
+def test_disjoint_shared_variables():
+    check(VecEnc.disjoint, is_disjoint, [1, -2, 3], [-1, 2, 1])
+    check(VecEnc.disjoint, is_disjoint, [1, -2], [1, -2])
+
+
+def test_disjoint_numbering():
+    # there are no helper variables, so nv is the largest input variable,
+    # or top_id if it is larger
+    a, b = vectors(3, 3)
+
+    cnf = VecEnc.disjoint(a, b, top_id=20)
+    assert helper_vars(cnf, a, b) == []
+    assert cnf.nv == 20
+
+    # a pool is moved past the input variables
+    pool = IDPool()
+    cnf = VecEnc.disjoint(a, b, vpool=pool)
+    assert cnf.nv == pool.top == 6
+
+    with pytest.raises(AssertionError):
+        VecEnc.disjoint(a, b, top_id=5, vpool=IDPool())
+
+
+@pytest.mark.parametrize('a, b', NOT_LITERALS)
+def test_disjoint_not_literals(a, b):
+    with pytest.raises(ValueError):
+        VecEnc.disjoint(a, b)
+
+
+def test_disjoint_different_lengths():
+    with pytest.raises(ValueError):
+        VecEnc.disjoint([1, 2], [3])
+
+def intersection_count(left, right):
+    """
+        The number of positions where vectors ``left`` and ``right`` are
+        both true.
+    """
+
+    count = 0
+    for x, y in zip(left, right):
+        if x and y:
+            count += 1
+
+    return count
+
+
+def within(count, lower, upper):
+    """
+        Whether ``count`` is between ``lower`` and ``upper``, where a bound
+        of ``None`` is not checked.
+    """
+
+    if lower is not None and count < lower:
+        return False
+
+    if upper is not None and count > upper:
+        return False
+
+    return True
+
+
+# bounds that are not integers, out of range or inverted, for vectors of
+# length 2
+BAD_BOUNDS = [pytest.param(3, None, id='lower_too_large'),
+              pytest.param(None, -1, id='negative_upper'),
+              pytest.param(2, 1, id='inverted'),
+              pytest.param(1.5, None, id='float'),
+              pytest.param(None, '1', id='string'),
+              pytest.param(True, None, id='bool')]
+
+
+def test_intersection_size_example():
+    # the example from the docstring of intersection_size
+    cnf = VecEnc.intersection_size([1, 2], [3, 4], lower=1)
+
+    with Solver(bootstrap_with=cnf) as solver:
+        assert not solver.solve(assumptions=[1, -2, -3, 4])
+        assert solver.solve(assumptions=[1, 2, 3, -4])
+
+
+@pytest.mark.parametrize('n', range(5))
+def test_intersection_size(n):
+    # every valid combination of bounds, including ones that always hold,
+    # like a lower bound of -1 or an upper bound of n + 1
+    a, b = vectors(n, n)
+
+    for lower in [None] + list(range(-1, n + 1)):
+        for upper in [None] + list(range(0, n + 2)):
+            if lower is None and upper is None:
+                continue
+            if lower is not None and upper is not None and lower > upper:
+                continue
+
+            def compare(left, right):
+                return within(intersection_count(left, right), lower, upper)
+
+            check(VecEnc.intersection_size, compare, a, b,
+                  lower=lower, upper=upper)
+
+
+def test_intersection_size_shared_variables():
+    def compare(left, right):
+        return within(intersection_count(left, right), 1, 1)
+
+    check(VecEnc.intersection_size, compare, [1, -2, 3], [-1, 2, 1],
+          lower=1, upper=1)
+    check(VecEnc.intersection_size, compare, [1, -2], [1, -2],
+          lower=1, upper=1)
+
+
+def test_intersection_size_always_holds():
+    # a bound that always holds adds no clauses
+    a, b = vectors(3, 3)
+
+    assert VecEnc.intersection_size(a, b, lower=0).clauses == []
+    assert VecEnc.intersection_size(a, b, upper=3).clauses == []
+    assert VecEnc.intersection_size(a, b, lower=-1, upper=5).clauses == []
+
+
+def test_intersection_size_numbering():
+    a, b = vectors(3, 3)
+
+    # one helper variable per position comes right after top_id, and the
+    # cardinality encoding numbers its own helpers after them
+    cnf = VecEnc.intersection_size(a, b, upper=1, top_id=20)
+    assert helper_vars(cnf, a, b)[:3] == [21, 22, 23]
+    assert cnf.nv == max(helper_vars(cnf, a, b))
+
+    # with a pool, occupied ranges are skipped and the pool moves on
+    pool = IDPool(occupied=[[7, 10]])
+    cnf = VecEnc.intersection_size(a, b, upper=1, vpool=pool)
+    assert helper_vars(cnf, a, b)[:3] == [11, 12, 13]
+    assert cnf.nv == pool.top == max(helper_vars(cnf, a, b))
+
+    with pytest.raises(AssertionError):
+        VecEnc.intersection_size(a, b, upper=1, top_id=5, vpool=IDPool())
+
+
+def test_intersection_size_no_bound():
+    with pytest.raises(AssertionError):
+        VecEnc.intersection_size([1, 2], [3, 4])
+
+
+@pytest.mark.parametrize('lower, upper', BAD_BOUNDS)
+def test_intersection_size_bad_bounds(lower, upper):
+    with pytest.raises(ValueError):
+        VecEnc.intersection_size([1, 2], [3, 4], lower=lower, upper=upper)
+
+
+@pytest.mark.parametrize('a, b', NOT_LITERALS)
+def test_intersection_size_not_literals(a, b):
+    with pytest.raises(ValueError):
+        VecEnc.intersection_size(a, b, upper=1)
+
+
+def test_intersection_size_different_lengths():
+    with pytest.raises(ValueError):
+        VecEnc.intersection_size([1, 2], [3], upper=1)
+
+def difference_count(left, right):
+    """
+        The number of positions where vectors ``left`` and ``right``
+        differ.
+    """
+
+    count = 0
+    for x, y in zip(left, right):
+        if x != y:
+            count += 1
+
+    return count
+
+
+def test_hamming_distance_example():
+    # the example from the docstring of hamming_distance
+    cnf = VecEnc.hamming_distance([1, 2], [3, 4], upper=1)
+
+    with Solver(bootstrap_with=cnf) as solver:
+        assert not solver.solve(assumptions=[1, 2, -3, -4])
+        assert solver.solve(assumptions=[1, 2, 3, -4])
+
+
+@pytest.mark.parametrize('n', range(5))
+def test_hamming_distance(n):
+    # every valid combination of bounds, including ones that always hold,
+    # like a lower bound of -1 or an upper bound of n + 1
+    a, b = vectors(n, n)
+
+    for lower in [None] + list(range(-1, n + 1)):
+        for upper in [None] + list(range(0, n + 2)):
+            if lower is None and upper is None:
+                continue
+            if lower is not None and upper is not None and lower > upper:
+                continue
+
+            def compare(left, right):
+                return within(difference_count(left, right), lower, upper)
+
+            check(VecEnc.hamming_distance, compare, a, b,
+                  lower=lower, upper=upper)
+
+
+def test_hamming_distance_shared_variables():
+    def compare(left, right):
+        return within(difference_count(left, right), 1, 1)
+
+    # a vector never differs from itself, and always differs from its
+    # negation in every position
+    check(VecEnc.hamming_distance, compare, [1, -2, 3], [-1, 2, 1],
+          lower=1, upper=1)
+    check(VecEnc.hamming_distance, compare, [1, -2], [1, -2],
+          lower=1, upper=1)
+    check(VecEnc.hamming_distance, compare, [1], [-1], lower=1, upper=1)
+
+
+def test_hamming_distance_always_holds():
+    # a bound that always holds adds no clauses
+    a, b = vectors(3, 3)
+
+    assert VecEnc.hamming_distance(a, b, lower=0).clauses == []
+    assert VecEnc.hamming_distance(a, b, upper=3).clauses == []
+    assert VecEnc.hamming_distance(a, b, lower=-1, upper=5).clauses == []
+
+
+def test_hamming_distance_numbering():
+    a, b = vectors(3, 3)
+
+    # one helper variable per position comes right after top_id, and the
+    # cardinality encoding numbers its own helpers after them
+    cnf = VecEnc.hamming_distance(a, b, upper=1, top_id=20)
+    assert helper_vars(cnf, a, b)[:3] == [21, 22, 23]
+    assert cnf.nv == max(helper_vars(cnf, a, b))
+
+    # with a pool, occupied ranges are skipped and the pool moves on
+    pool = IDPool(occupied=[[7, 10]])
+    cnf = VecEnc.hamming_distance(a, b, upper=1, vpool=pool)
+    assert helper_vars(cnf, a, b)[:3] == [11, 12, 13]
+    assert cnf.nv == pool.top == max(helper_vars(cnf, a, b))
+
+    with pytest.raises(AssertionError):
+        VecEnc.hamming_distance(a, b, upper=1, top_id=5, vpool=IDPool())
+
+
+def test_hamming_distance_no_bound():
+    with pytest.raises(AssertionError):
+        VecEnc.hamming_distance([1, 2], [3, 4])
+
+
+@pytest.mark.parametrize('lower, upper', BAD_BOUNDS)
+def test_hamming_distance_bad_bounds(lower, upper):
+    with pytest.raises(ValueError):
+        VecEnc.hamming_distance([1, 2], [3, 4], lower=lower, upper=upper)
+
+
+@pytest.mark.parametrize('a, b', NOT_LITERALS)
+def test_hamming_distance_not_literals(a, b):
+    with pytest.raises(ValueError):
+        VecEnc.hamming_distance(a, b, upper=1)
+
+
+def test_hamming_distance_different_lengths():
+    with pytest.raises(ValueError):
+        VecEnc.hamming_distance([1, 2], [3], upper=1)
