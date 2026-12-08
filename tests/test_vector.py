@@ -1,4 +1,5 @@
-"""Correctness and variable numbering checks for the vector encodings."""
+"""Correctness and variable numbering checks for the vector and matrix
+encodings."""
 from itertools import product
 import operator
 
@@ -6,7 +7,7 @@ import pytest
 
 from pysat.formula import IDPool
 from pysat.solvers import Solver
-from pysat.vector import VecEnc
+from pysat.vector import MatEnc, VecEnc
 
 
 # both encodings, for the tests that apply to each of them
@@ -651,3 +652,334 @@ def test_hamming_distance_not_literals(a, b):
 def test_hamming_distance_different_lengths():
     with pytest.raises(ValueError):
         VecEnc.hamming_distance([1, 2], [3], upper=1)
+
+#
+#==============================================================================
+# MatEnc
+# matrix shapes, as numbers of rows and columns
+SHAPES = [pytest.param(1, 1, id='1x1'),
+          pytest.param(1, 3, id='1x3'),
+          pytest.param(3, 1, id='3x1'),
+          pytest.param(2, 3, id='2x3'),
+          pytest.param(3, 3, id='3x3')]
+
+
+def matrix(n, m, start=1):
+    """
+        An ``n x m`` matrix over the variables ``start``, ``start + 1``,
+        and so on, filled row by row. Even variables are negated, so that
+        the matrix has literals of both signs.
+    """
+
+    A = []
+    var = start
+
+    for _ in range(n):
+        row = []
+        for _ in range(m):
+            row.append(var if var % 2 else -var)
+            var += 1
+        A.append(row)
+
+    return A
+
+
+def assignments(variables):
+    """
+        All assignments of the given variables, each as a dict mapping
+        every variable to True or False.
+    """
+
+    for values in product((False, True), repeat=len(variables)):
+        yield dict(zip(variables, values))
+
+
+def literal_value(lit, assignment):
+    """
+        The value of literal ``lit`` under ``assignment``.
+    """
+
+    if lit > 0:
+        return assignment[lit]
+
+    return not assignment[-lit]
+
+
+def test_lex_rows_example():
+    # the example from the docstring of lex_rows
+    cnf = MatEnc.lex_rows([[1, 2], [3, 4]])
+    assert cnf.clauses == [[-1, 3], [-1, 5], [3, 5], [-5, -2, 4]]
+
+
+@pytest.mark.parametrize('strict', [False, True])
+@pytest.mark.parametrize('n, m', SHAPES)
+def test_lex_rows(strict, n, m):
+    A = matrix(n, m)
+    cnf = MatEnc.lex_rows(A, strict=strict)
+
+    check_sorted(cnf, [A], strict)
+
+
+def test_lex_rows_numbering():
+    # a 3 x 2 matrix has two pairs of neighbouring rows, with one helper
+    # variable each
+    A = matrix(3, 2)
+    inputs = [lit for row in A for lit in row]
+
+    # the helper variables come right after top_id
+    cnf = MatEnc.lex_rows(A, top_id=20)
+    assert helper_vars(cnf, inputs, []) == [21, 22]
+    assert cnf.nv == 22
+
+    # with a pool, occupied ranges are skipped and the pool moves on
+    pool = IDPool(occupied=[[7, 10]])
+    cnf = MatEnc.lex_rows(A, vpool=pool)
+    assert helper_vars(cnf, inputs, []) == [11, 12]
+    assert cnf.nv == pool.top == 12
+
+    with pytest.raises(AssertionError):
+        MatEnc.lex_rows(A, top_id=5, vpool=IDPool())
+
+
+def check_sorted(cnf, groups, strict):
+    """
+        Try every assignment of the variables in ``groups``, where each
+        group is a list of vectors. If the vectors of every group are
+        lexicographically sorted, the encoding must hold. If not, it must
+        fail. Python's own comparison decides which one is expected.
+    """
+
+    variables = set()
+    for vectors in groups:
+        for vec in vectors:
+            variables.update(abs(lit) for lit in vec)
+    variables = sorted(variables)
+
+    compare = operator.lt if strict else operator.le
+
+    with Solver(name='g3', bootstrap_with=cnf.clauses) as solver:
+        for assignment in assignments(variables):
+            # the assignment as literals, for the solver
+            assumptions = []
+            for var, is_true in assignment.items():
+                assumptions.append(var if is_true else -var)
+
+            expected = True
+            for vectors in groups:
+                # the values of each vector; Python compares lists
+                # lexicographically, with False < True
+                values = []
+                for vec in vectors:
+                    values.append([literal_value(lit, assignment)
+                                   for lit in vec])
+
+                # sorted if each vector compares well with the next one
+                for vec, next_vec in zip(values, values[1:]):
+                    if not compare(vec, next_vec):
+                        expected = False
+
+            assert solver.solve(assumptions=assumptions) == expected
+
+
+def test_lex_columns_example():
+    # the example from the docstring of lex_columns
+    cnf = MatEnc.lex_columns([[1, 2], [3, 4]])
+    assert cnf.clauses == [[-1, 2], [-1, 5], [2, 5], [-5, -3, 4]]
+
+
+@pytest.mark.parametrize('strict', [False, True])
+@pytest.mark.parametrize('n, m', SHAPES)
+def test_lex_columns(strict, n, m):
+    A = matrix(n, m)
+    cnf = MatEnc.lex_columns(A, strict=strict)
+
+    columns = []
+    for j in range(m):
+        columns.append([row[j] for row in A])
+
+    check_sorted(cnf, [columns], strict)
+
+
+def test_lex2_example():
+    # the example from the docstring of lex2
+    cnf = MatEnc.lex2([[1, 2], [3, 4]])
+    assert cnf.clauses == [[-1, 3], [-1, 5], [3, 5], [-5, -2, 4],
+                           [-1, 2], [-1, 6], [2, 6], [-6, -3, 4]]
+    assert cnf.nv == 6
+
+
+@pytest.mark.parametrize('strict', [False, True])
+@pytest.mark.parametrize('n, m', SHAPES)
+def test_lex2(strict, n, m):
+    A = matrix(n, m)
+    cnf = MatEnc.lex2(A, strict=strict)
+
+    columns = []
+    for j in range(m):
+        columns.append([row[j] for row in A])
+
+    check_sorted(cnf, [A, columns], strict)
+
+
+def test_lex2_numbering():
+    # in a 3 x 2 matrix, the rows get two helper variables and the columns
+    # get two more, all different
+    A = matrix(3, 2)
+    inputs = [lit for row in A for lit in row]
+
+    # the helper variables come right after top_id
+    cnf = MatEnc.lex2(A, top_id=20)
+    assert helper_vars(cnf, inputs, []) == [21, 22, 23, 24]
+    assert cnf.nv == 24
+
+    # with a pool, occupied ranges are skipped and the pool moves on
+    pool = IDPool(occupied=[[7, 10]])
+    cnf = MatEnc.lex2(A, vpool=pool)
+    assert helper_vars(cnf, inputs, []) == [11, 12, 13, 14]
+    assert cnf.nv == pool.top == 14
+
+    with pytest.raises(AssertionError):
+        MatEnc.lex2(A, top_id=5, vpool=IDPool())
+
+
+def check_compose(cnf, R, A, B):
+    """
+        Try every assignment of the variables in ``A`` and ``B``. The
+        encoding must always hold, and must force each entry of ``R`` to
+        the Boolean product computed in Python: ``R[i][j]`` is true if
+        ``A[i][k]`` and ``B[k][j]`` are both true for some ``k``.
+    """
+
+    variables = set()
+    for row in A + B:
+        variables.update(abs(lit) for lit in row)
+    variables = sorted(variables)
+
+    with Solver(name='g3', bootstrap_with=cnf.clauses) as solver:
+        for assignment in assignments(variables):
+            # the assignment as literals, for the solver
+            assumptions = []
+            for var, is_true in assignment.items():
+                assumptions.append(var if is_true else -var)
+
+            assert solver.solve(assumptions=assumptions)
+
+            for i in range(len(R)):
+                for j in range(len(R[i])):
+                    expected = False
+                    for k in range(len(B)):
+                        a = literal_value(A[i][k], assignment)
+                        b = literal_value(B[k][j], assignment)
+                        if a and b:
+                            expected = True
+
+                    # R[i][j] is forced, so it cannot take the other value
+                    wrong = -R[i][j] if expected else R[i][j]
+                    assert not solver.solve(assumptions=assumptions + [wrong])
+
+
+def test_compose_example():
+    # the example from the docstring of compose
+    cnf, R = MatEnc.compose([[1, 2]], [[3], [4]])
+    assert R == [[5]]
+    assert cnf.clauses == [[-6, 1], [-6, 3], [5, -1, -3],
+                           [-7, 2], [-7, 4], [5, -2, -4], [-5, 6, 7]]
+
+
+# shapes of A and B, as n, t and m, where A is an n x t matrix and B is a
+# t x m matrix
+COMPOSE_SHAPES = [pytest.param(1, 1, 1, id='1x1_1x1'),
+                  pytest.param(1, 3, 1, id='1x3_3x1'),
+                  pytest.param(3, 1, 2, id='3x1_1x2'),
+                  pytest.param(2, 2, 2, id='2x2_2x2')]
+
+
+@pytest.mark.parametrize('n, t, m', COMPOSE_SHAPES)
+def test_compose(n, t, m):
+    A = matrix(n, t)
+    B = matrix(t, m, start=n * t + 1)
+    cnf, R = MatEnc.compose(A, B)
+
+    check_compose(cnf, R, A, B)
+
+
+def test_compose_same_matrix():
+    # A o A, e.g. the pairs of nodes connected by a path of two edges
+    # for a graph with Adjacency matrix A
+    A = [[1, -2], [2, 3]]
+    cnf, R = MatEnc.compose(A, A)
+
+    check_compose(cnf, R, A, A)
+
+
+def test_compose_numbering():
+    # a 2 x 3 matrix times a 3 x 2 matrix: R has 2 * 2 entries, and each
+    # entry gets 3 helper variables, one for each k
+    A = matrix(2, 3)
+    B = matrix(3, 2, start=7)
+
+    # R comes right after top_id, and then the 12 helper variables, with
+    # three clauses per helper and one per entry of R
+    cnf, R = MatEnc.compose(A, B, top_id=20)
+    assert R == [[21, 22], [23, 24]]
+    assert cnf.nv == 24 + 12
+    assert len(cnf.clauses) == 3 * 12 + 4
+
+    # with a pool, occupied ranges are skipped and the pool moves on
+    pool = IDPool(occupied=[[13, 15]])
+    cnf, R = MatEnc.compose(A, B, vpool=pool)
+    assert R == [[16, 17], [18, 19]]
+    assert cnf.nv == pool.top == 19 + 12
+
+    with pytest.raises(AssertionError):
+        MatEnc.compose(A, B, top_id=5, vpool=IDPool())
+
+
+# matrices A and B where the columns of A do not match the rows of B
+MISMATCHED = [pytest.param([[1, 2]], [[3]], id='too_few_rows'),
+              pytest.param([[1]], [[2], [3]], id='too_many_rows')]
+
+
+@pytest.mark.parametrize('A, B', MISMATCHED)
+def test_compose_mismatched(A, B):
+    with pytest.raises(ValueError):
+        MatEnc.compose(A, B)
+
+
+# inputs that are not non-empty matrices of literals
+NOT_MATRICES = [pytest.param([], id='empty'),
+                pytest.param([[]], id='no_columns'),
+                pytest.param([[1, 2], [3]], id='uneven'),
+                pytest.param([1, 2], id='vector'),
+                pytest.param([[1, 0]], id='zero'),
+                pytest.param([[True]], id='bool'),
+                pytest.param(None, id='none')]
+
+
+@pytest.mark.parametrize('A', NOT_MATRICES)
+def test_not_matrices(A):
+    # every method checks its input with _check_matrix
+    with pytest.raises(ValueError):
+        MatEnc.lex_rows(A)
+
+    with pytest.raises(ValueError):
+        MatEnc.lex_columns(A)
+
+    with pytest.raises(ValueError):
+        MatEnc.lex2(A)
+
+    with pytest.raises(ValueError):
+        MatEnc.compose(A, [[1]])
+
+    with pytest.raises(ValueError):
+        MatEnc.compose([[1]], A)
+
+
+def test_matrix_tuples():
+    # tuples give the same encoding as lists, and the input is not changed
+    A = [[1, -2], [3, 4]]
+    T = ((1, -2), (3, 4))
+
+    assert MatEnc.lex2(T).clauses == MatEnc.lex2(A).clauses
+    assert MatEnc.compose(T, T)[0].clauses == MatEnc.compose(A, A)[0].clauses
+    assert A == [[1, -2], [3, 4]]
