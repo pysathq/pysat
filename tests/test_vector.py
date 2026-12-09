@@ -460,9 +460,9 @@ BAD_BOUNDS = [pytest.param(3, None, id='lower_too_large'),
               pytest.param(True, None, id='bool')]
 
 
-def test_intersection_size_example():
-    # the example from the docstring of intersection_size
-    cnf = VecEnc.intersection_size([1, 2], [3, 4], lower=1)
+def test_overlap_example():
+    # the example from the docstring of overlap
+    cnf = VecEnc.overlap([1, 2], [3, 4], lower=1)
 
     with Solver(bootstrap_with=cnf) as solver:
         assert not solver.solve(assumptions=[1, -2, -3, 4])
@@ -470,7 +470,7 @@ def test_intersection_size_example():
 
 
 @pytest.mark.parametrize('n', range(5))
-def test_intersection_size(n):
+def test_overlap(n):
     # every valid combination of bounds, including ones that always hold,
     # like a lower bound of -1 or an upper bound of n + 1
     a, b = vectors(n, n)
@@ -485,68 +485,68 @@ def test_intersection_size(n):
             def compare(left, right):
                 return within(intersection_count(left, right), lower, upper)
 
-            check(VecEnc.intersection_size, compare, a, b,
+            check(VecEnc.overlap, compare, a, b,
                   lower=lower, upper=upper)
 
 
-def test_intersection_size_shared_variables():
+def test_overlap_shared_variables():
     def compare(left, right):
         return within(intersection_count(left, right), 1, 1)
 
-    check(VecEnc.intersection_size, compare, [1, -2, 3], [-1, 2, 1],
+    check(VecEnc.overlap, compare, [1, -2, 3], [-1, 2, 1],
           lower=1, upper=1)
-    check(VecEnc.intersection_size, compare, [1, -2], [1, -2],
+    check(VecEnc.overlap, compare, [1, -2], [1, -2],
           lower=1, upper=1)
 
 
-def test_intersection_size_always_holds():
+def test_overlap_always_holds():
     # a bound that always holds adds no clauses
     a, b = vectors(3, 3)
 
-    assert VecEnc.intersection_size(a, b, lower=0).clauses == []
-    assert VecEnc.intersection_size(a, b, upper=3).clauses == []
-    assert VecEnc.intersection_size(a, b, lower=-1, upper=5).clauses == []
+    assert VecEnc.overlap(a, b, lower=0).clauses == []
+    assert VecEnc.overlap(a, b, upper=3).clauses == []
+    assert VecEnc.overlap(a, b, lower=-1, upper=5).clauses == []
 
 
-def test_intersection_size_numbering():
+def test_overlap_numbering():
     a, b = vectors(3, 3)
 
     # one helper variable per position comes right after top_id, and the
     # cardinality encoding numbers its own helpers after them
-    cnf = VecEnc.intersection_size(a, b, upper=1, top_id=20)
+    cnf = VecEnc.overlap(a, b, upper=1, top_id=20)
     assert helper_vars(cnf, a, b)[:3] == [21, 22, 23]
     assert cnf.nv == max(helper_vars(cnf, a, b))
 
     # with a pool, occupied ranges are skipped and the pool moves on
     pool = IDPool(occupied=[[7, 10]])
-    cnf = VecEnc.intersection_size(a, b, upper=1, vpool=pool)
+    cnf = VecEnc.overlap(a, b, upper=1, vpool=pool)
     assert helper_vars(cnf, a, b)[:3] == [11, 12, 13]
     assert cnf.nv == pool.top == max(helper_vars(cnf, a, b))
 
     with pytest.raises(AssertionError):
-        VecEnc.intersection_size(a, b, upper=1, top_id=5, vpool=IDPool())
+        VecEnc.overlap(a, b, upper=1, top_id=5, vpool=IDPool())
 
 
-def test_intersection_size_no_bound():
+def test_overlap_no_bound():
     with pytest.raises(AssertionError):
-        VecEnc.intersection_size([1, 2], [3, 4])
+        VecEnc.overlap([1, 2], [3, 4])
 
 
 @pytest.mark.parametrize('lower, upper', BAD_BOUNDS)
-def test_intersection_size_bad_bounds(lower, upper):
+def test_overlap_bad_bounds(lower, upper):
     with pytest.raises(ValueError):
-        VecEnc.intersection_size([1, 2], [3, 4], lower=lower, upper=upper)
+        VecEnc.overlap([1, 2], [3, 4], lower=lower, upper=upper)
 
 
 @pytest.mark.parametrize('a, b', NOT_LITERALS)
-def test_intersection_size_not_literals(a, b):
+def test_overlap_not_literals(a, b):
     with pytest.raises(ValueError):
-        VecEnc.intersection_size(a, b, upper=1)
+        VecEnc.overlap(a, b, upper=1)
 
 
-def test_intersection_size_different_lengths():
+def test_overlap_different_lengths():
     with pytest.raises(ValueError):
-        VecEnc.intersection_size([1, 2], [3], upper=1)
+        VecEnc.overlap([1, 2], [3], upper=1)
 
 def difference_count(left, right):
     """
@@ -562,9 +562,9 @@ def difference_count(left, right):
     return count
 
 
-def test_hamming_distance_example():
-    # the example from the docstring of hamming_distance
-    cnf = VecEnc.hamming_distance([1, 2], [3, 4], upper=1)
+def test_hamming_example():
+    # the example from the docstring of hamming
+    cnf = VecEnc.hamming([1, 2], [3, 4], upper=1)
 
     with Solver(bootstrap_with=cnf) as solver:
         assert not solver.solve(assumptions=[1, 2, -3, -4])
@@ -572,7 +572,7 @@ def test_hamming_distance_example():
 
 
 @pytest.mark.parametrize('n', range(5))
-def test_hamming_distance(n):
+def test_hamming(n):
     # every valid combination of bounds, including ones that always hold,
     # like a lower bound of -1 or an upper bound of n + 1
     a, b = vectors(n, n)
@@ -587,71 +587,71 @@ def test_hamming_distance(n):
             def compare(left, right):
                 return within(difference_count(left, right), lower, upper)
 
-            check(VecEnc.hamming_distance, compare, a, b,
+            check(VecEnc.hamming, compare, a, b,
                   lower=lower, upper=upper)
 
 
-def test_hamming_distance_shared_variables():
+def test_hamming_shared_variables():
     def compare(left, right):
         return within(difference_count(left, right), 1, 1)
 
     # a vector never differs from itself, and always differs from its
     # negation in every position
-    check(VecEnc.hamming_distance, compare, [1, -2, 3], [-1, 2, 1],
+    check(VecEnc.hamming, compare, [1, -2, 3], [-1, 2, 1],
           lower=1, upper=1)
-    check(VecEnc.hamming_distance, compare, [1, -2], [1, -2],
+    check(VecEnc.hamming, compare, [1, -2], [1, -2],
           lower=1, upper=1)
-    check(VecEnc.hamming_distance, compare, [1], [-1], lower=1, upper=1)
+    check(VecEnc.hamming, compare, [1], [-1], lower=1, upper=1)
 
 
-def test_hamming_distance_always_holds():
+def test_hamming_always_holds():
     # a bound that always holds adds no clauses
     a, b = vectors(3, 3)
 
-    assert VecEnc.hamming_distance(a, b, lower=0).clauses == []
-    assert VecEnc.hamming_distance(a, b, upper=3).clauses == []
-    assert VecEnc.hamming_distance(a, b, lower=-1, upper=5).clauses == []
+    assert VecEnc.hamming(a, b, lower=0).clauses == []
+    assert VecEnc.hamming(a, b, upper=3).clauses == []
+    assert VecEnc.hamming(a, b, lower=-1, upper=5).clauses == []
 
 
-def test_hamming_distance_numbering():
+def test_hamming_numbering():
     a, b = vectors(3, 3)
 
     # one helper variable per position comes right after top_id, and the
     # cardinality encoding numbers its own helpers after them
-    cnf = VecEnc.hamming_distance(a, b, upper=1, top_id=20)
+    cnf = VecEnc.hamming(a, b, upper=1, top_id=20)
     assert helper_vars(cnf, a, b)[:3] == [21, 22, 23]
     assert cnf.nv == max(helper_vars(cnf, a, b))
 
     # with a pool, occupied ranges are skipped and the pool moves on
     pool = IDPool(occupied=[[7, 10]])
-    cnf = VecEnc.hamming_distance(a, b, upper=1, vpool=pool)
+    cnf = VecEnc.hamming(a, b, upper=1, vpool=pool)
     assert helper_vars(cnf, a, b)[:3] == [11, 12, 13]
     assert cnf.nv == pool.top == max(helper_vars(cnf, a, b))
 
     with pytest.raises(AssertionError):
-        VecEnc.hamming_distance(a, b, upper=1, top_id=5, vpool=IDPool())
+        VecEnc.hamming(a, b, upper=1, top_id=5, vpool=IDPool())
 
 
-def test_hamming_distance_no_bound():
+def test_hamming_no_bound():
     with pytest.raises(AssertionError):
-        VecEnc.hamming_distance([1, 2], [3, 4])
+        VecEnc.hamming([1, 2], [3, 4])
 
 
 @pytest.mark.parametrize('lower, upper', BAD_BOUNDS)
-def test_hamming_distance_bad_bounds(lower, upper):
+def test_hamming_bad_bounds(lower, upper):
     with pytest.raises(ValueError):
-        VecEnc.hamming_distance([1, 2], [3, 4], lower=lower, upper=upper)
+        VecEnc.hamming([1, 2], [3, 4], lower=lower, upper=upper)
 
 
 @pytest.mark.parametrize('a, b', NOT_LITERALS)
-def test_hamming_distance_not_literals(a, b):
+def test_hamming_not_literals(a, b):
     with pytest.raises(ValueError):
-        VecEnc.hamming_distance(a, b, upper=1)
+        VecEnc.hamming(a, b, upper=1)
 
 
-def test_hamming_distance_different_lengths():
+def test_hamming_different_lengths():
     with pytest.raises(ValueError):
-        VecEnc.hamming_distance([1, 2], [3], upper=1)
+        VecEnc.hamming([1, 2], [3], upper=1)
 
 #
 #==============================================================================

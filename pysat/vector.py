@@ -86,13 +86,12 @@ class VecEnc(object):
         over vectors of literals encoded to a CNF formula. The class has two
         *class methods* for creating lexicographic ordering constraints:
         :meth:`lex_leq` for :math:`a \\leq_{lex} b` and :meth:`lex_lt` for
-        :math:`a <_{lex} b`. Two more, :meth:`hamming_distance` and
-        :meth:`intersection_size`, bound counts over the positions of two
-        vectors, :meth:`disjoint` forbids any position where both are
-        true, and :meth:`subset` requires the second vector to be true
-        wherever the first one is. Given two lists of literals, each of
-        these methods returns an object of class :class:`pysat.formula.CNF`
-        representing the resulting CNF formula.
+        :math:`a <_{lex} b`. Two more, :meth:`hamming` and :meth:`overlap`,
+        bound counts over the positions of two vectors, :meth:`disjoint`
+        forbids any position where both are true, and :meth:`subset` requires
+        the second vector to be true wherever the first one is. Given two lists
+        of literals, each of these methods returns an object of class
+        :class:`pysat.formula.CNF` representing the resulting CNF formula.
 
         Since the class is abstract, there is no need to create an object of
         it. Instead, the methods should be called directly as class methods,
@@ -271,10 +270,10 @@ class VecEnc(object):
         """
             A helper function for constraints that bound a count over the
             positions of two vectors of the same length, e.g.
-            :meth:`hamming_distance`, :meth:`intersection_size` and
-            :meth:`disjoint`. It checks that a bound is given, checks the
-            vectors, their lengths and the bounds, and then sets up the
-            pool. A given pool is left unchanged if a check fails.
+            :meth:`hamming`, :meth:`overlap` and :meth:`disjoint`. It checks
+            that a bound is given, checks the vectors, their lengths and the
+            bounds, and then sets up the pool. A given pool is left unchanged
+            if a check fails.
 
             :param a: the left-hand side vector of literals.
             :param b: the right-hand side vector of literals.
@@ -334,16 +333,15 @@ class VecEnc(object):
     def _bound_count(cls, x, if_clauses, only_if_clauses, lower, upper,
                      vpool):
         """
-            A helper function for :meth:`hamming_distance` and
-            :meth:`intersection_size`, which bounds the number of true
-            helper variables ``x``. Each ``x[i]`` stands for "position ``i``
-            counts": ``if_clauses`` force it to be true if the position
-            counts, and ``only_if_clauses`` allow it to be true only if the
-            position counts. An upper bound needs only the former, because
-            a true ``x[i]`` at a position that doesn't count only makes the
-            bound harder to meet. Likewise, a lower bound needs only the
-            latter. Each bound thus adds just the clauses it needs, and a
-            bound that always holds adds none.
+            A helper function for :meth:`hamming` and :meth:`overlap`, which
+            bounds the number of true helper variables ``x``. Each ``x[i]``
+            stands for "position ``i`` counts": ``if_clauses`` force it to be
+            true if the position counts, and ``only_if_clauses`` allow it to be
+            true only if the position counts. An upper bound needs only the
+            former, because a true ``x[i]`` at a position that doesn't count
+            only makes the bound harder to meet. Likewise, a lower bound needs
+            only the latter. Each bound thus adds just the clauses it needs,
+            and a bound that always holds adds none.
 
             :param x: the helper variables, one for each position.
             :param if_clauses: the clauses forcing ``x[i]`` to be true if
@@ -476,8 +474,7 @@ class VecEnc(object):
         return clauses
 
     @classmethod
-    def hamming_distance(cls, a, b, lower=None, upper=None, top_id=None,
-                         vpool=None):
+    def hamming(cls, a, b, lower=None, upper=None, top_id=None, vpool=None):
         """
             This method can be used for creating a CNF encoding of bounds on
             the *Hamming distance* between two vectors of literals :math:`a`
@@ -523,7 +520,7 @@ class VecEnc(object):
 
                 >>> from pysat.solvers import Solver
                 >>> from pysat.vector import VecEnc
-                >>> cnf = VecEnc.hamming_distance([1, 2], [3, 4], upper=1)
+                >>> cnf = VecEnc.hamming([1, 2], [3, 4], upper=1)
                 >>> with Solver(bootstrap_with=cnf) as solver:
                 ...     # (1, 1) and (0, 0) differ in two positions
                 ...     print(solver.solve(assumptions=[1, 2, -3, -4]))
@@ -549,8 +546,7 @@ class VecEnc(object):
             x, if_differ, only_if_differ, lower, upper, vpool)
 
     @classmethod
-    def intersection_size(cls, a, b, lower=None, upper=None, top_id=None,
-                          vpool=None):
+    def overlap(cls, a, b, lower=None, upper=None, top_id=None, vpool=None):
         """
             This method can be used for creating a CNF encoding of bounds on
             the *intersection size* of two vectors of literals :math:`a` and
@@ -598,7 +594,7 @@ class VecEnc(object):
 
                 >>> from pysat.solvers import Solver
                 >>> from pysat.vector import VecEnc
-                >>> cnf = VecEnc.intersection_size([1, 2], [3, 4], lower=1)
+                >>> cnf = VecEnc.overlap([1, 2], [3, 4], lower=1)
                 >>> with Solver(bootstrap_with=cnf) as solver:
                 ...     # (1, 0) and (0, 1) are both true in no position
                 ...     print(solver.solve(assumptions=[1, -2, -3, 4]))
@@ -630,8 +626,8 @@ class VecEnc(object):
             constraint that two vectors of literals :math:`a` and :math:`b`
             of the same length are *disjoint*, i.e. that there is no
             position :math:`i` where :math:`a_i = b_i = 1`. This is the same
-            as ``intersection_size(a, b, upper=0)``, but the encoding needs
-            no helper variables: it has one binary clause
+            as ``overlap(a, b, upper=0)``, but the encoding needs no helper
+            variables: it has one binary clause
             :math:`\\neg a_i \\vee \\neg b_i` per position. Parameters
             ``top_id`` and ``vpool`` work as described in :class:`VecEnc`,
             and only matter for the ``nv`` attribute of the result.
