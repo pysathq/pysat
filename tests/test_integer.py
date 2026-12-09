@@ -1,13 +1,14 @@
 import itertools
+import operator
 import pytest
 import random
 from decimal import Decimal
 from pysat.formula import IDPool
-from pysat.solvers import Solver
+from pysat.solvers import Solver, ergo_present
 
 pytest.importorskip('pindakaas', reason='pindakaas is required for integer module tests')
 
-from pysat.integer import Integer, IntegerEngine, LinearExpr
+from pysat.integer import BoundsEngine, Integer, IntegerEngine, LinearExpr
 from pysat.pb import NoSuchEncodingError
 
 engine_solvers = ['cadical195', 'cadical300', 'minisatep']
@@ -810,3 +811,115 @@ def test_reified_constraints_in_second_engine(solver_name):
 
         assert _enum_models_engine(eng, vars, solver_name) == expected, 'Second engine mismatch [engine]'
         assert _enum_models_cnf(eng, vars) == expected, 'Second engine mismatch [solver]'
+
+
+def test_bounds_propagation_mode():
+    x = Integer('x', 0, 9, encoding='order')
+    y = Integer('y', 0, 9, encoding='order')
+
+    assert type(IntegerEngine([x, y])) is IntegerEngine
+    assert type(IntegerEngine([x, y], propagation='bounds')) is BoundsEngine
+
+    with pytest.raises(AssertionError):
+        IntegerEngine([x, y], propagation='domain')
+
+
+def test_bounds_propagation():
+    x = Integer('x', 0, 9, encoding='order')
+    y = Integer('y', 0, 9, encoding='order')
+    eng = IntegerEngine([x, y], [x + y <= 5], propagation='bounds')
+
+    # x <= 5 and y <= 5 hold before anything is assigned
+    assert sorted(eng.propagate()) == sorted([-x.ge(6), -y.ge(6)])
+
+    # x >= 3 implies y <= 2, which is explained by x >= 3 alone
+    eng.on_assignment(x.ge(3))
+    assert eng.propagate() == [-y.ge(3)]
+    assert eng.provide_reason(-y.ge(3)) == [-y.ge(3), -x.ge(3)]
+
+
+def test_bounds_late_constraint():
+    x = Integer('x', 0, 9, encoding='order')
+    y = Integer('y', 0, 9, encoding='order')
+    eng = IntegerEngine([x, y], [x + y <= 15], propagation='bounds')
+    assert eng.propagate() == []
+
+    # a constraint added between two solves is propagated at the root
+    eng.add_linear(x + y <= 3)
+    eng.on_backtrack(0)
+    assert sorted(eng.propagate()) == sorted([-x.ge(4), -y.ge(4)])
+
+
+def test_bounds_add_constraint():
+    x = Integer('x', 0, 9, encoding='order')
+    eng = IntegerEngine([x], propagation='bounds')
+
+    # BooleanEngine-style x <= 2
+    eng.add_constraint(('linear', [[x.ge(3)], 0]))
+    assert eng.propagate() == [-x.ge(3)]
+
+    with pytest.raises(NotImplementedError):
+        eng.add_constraint(('parity', [[x.ge(3)], 1]))
+
+
+# minisatep crashes on some of these models in either propagation mode
+bounds_solvers = ['cadical195', 'cadical300'] + (['ergo'] if ergo_present else [])
+
+
+@pytest.mark.parametrize('solver_name', bounds_solvers)
+@pytest.mark.parametrize('numeric', ['float', 'decimal'])
+def test_bounds_brute_force(solver_name, numeric):
+    ops = {'<=': operator.le, '>=': operator.ge, '<': operator.lt,
+           '>': operator.gt, '==': operator.eq, '!=': operator.ne}
+    nums = [-3, -2, -1, 1, 2, 3]
+    if numeric == 'decimal':
+        nums += [Decimal('-1.5'), Decimal('-0.3'), Decimal('0.5'), Decimal('2.5')]
+
+    rng = random.Random(0)
+    for _ in range(20):
+        encs = [rng.choice(['direct', 'order', 'coupled']) for _ in range(3)]
+        xs = [Integer(f'x{i}', rng.randint(-2, 0), rng.randint(1, 3), encoding=e, numeric=numeric)
+              for i, e in enumerate(encs)]
+        eng = IntegerEngine(xs, adaptive=False, propagation='bounds')
+
+        cons, sels = [], []
+        for _ in range(2):
+            coeffs = [rng.choice(nums) for _ in xs]
+            op, bound = ops[rng.choice(list(ops))], rng.choice(nums + [0])
+            sel = eng.add_linear(op(sum(c * x for c, x in zip(coeffs, xs)), bound),
+                                 reified=rng.random() < 0.3)
+            if sel is not None:
+                sels.append(sel)
+            cons.append((coeffs, op, bound))
+
+        expected = {vals for vals in itertools.product(*(x.domain for x in xs))
+                    if all(op(sum(c * v for c, v in zip(coeffs, vals)), bound)
+                           for coeffs, op, bound in cons)}
+        assert _enum_models_engine_assuming(eng, xs, sels, solver_name) == expected
+
+
+@pytest.mark.parametrize('solver_name', bounds_solvers)
+def test_bounds_magic_square(solver_name):
+    xs = [Integer(f'm{i}', 1, 9, encoding='coupled') for i in range(9)]
+    eng = IntegerEngine(xs, adaptive=False, propagation='bounds')
+    eng.add_alldifferent(xs)
+
+    lines = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6],
+             [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]]
+    for line in lines:
+        eng.add_linear(sum(xs[i] for i in line) == 15)
+
+    # the 3x3 magic square is unique up to rotations and reflections
+    models = _enum_models_engine(eng, xs, solver_name)
+    assert len(models) == 8
+    assert all(sorted(m) == list(range(1, 10)) and
+               all(sum(m[i] for i in line) == 15 for line in lines) for m in models)
+
+
+def test_bounds_clausify():
+    x = Integer('x', 0, 3, encoding='order')
+    y = Integer('y', 0, 3, encoding='coupled')
+    eng = IntegerEngine([x, y], [2 * x - y < 1, x + y >= 3], propagation='bounds')
+
+    expected = {(a, b) for a in range(4) for b in range(4) if 2 * a - b < 1 and a + b >= 3}
+    assert _enum_models_cnf(eng, [x, y]) == expected

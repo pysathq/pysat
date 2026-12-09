@@ -232,7 +232,7 @@
 
 #
 #==============================================================================
-from collections import defaultdict
+from collections import Counter, defaultdict
 from decimal import Decimal
 from fractions import Fraction
 import math
@@ -248,7 +248,7 @@ import pindakaas  # after pysat.pb, which checks that it is installed
 
 # importable components
 #==============================================================================
-__all__ = ['Integer', 'Int', 'LinearExpr', 'IntegerEngine']
+__all__ = ['Integer', 'Int', 'LinearExpr', 'IntegerEngine', 'BoundsEngine']
 
 
 #
@@ -1386,6 +1386,10 @@ class IntegerEngine(BooleanEngine):
         constraints to pseudo-Boolean linear constraints and delegates
         reasoning to :class:`.BooleanEngine`.
 
+        With ``propagation='bounds'``, linear constraints are instead
+        propagated over the bounds of the integer variables, as done in lazy
+        clause generation solvers, see :class:`.BoundsEngine`.
+
         This is a somewhat experimental, simple and illustrative
         implementation rather than a performance-optimized CP solver.
 
@@ -1417,20 +1421,43 @@ class IntegerEngine(BooleanEngine):
             model: {'X': 0, 'Y': 2}
     """
 
-    def __init__(self, vars=None, constraints=None, adaptive=True, vpool=None):
+    def __new__(cls, vars=None, constraints=None, adaptive=True, vpool=None,
+                propagation='pb'):
+        """
+            Pick the engine class for the given propagation mode.
+        """
+
+        if cls is IntegerEngine and propagation == 'bounds':
+            cls = BoundsEngine
+
+        return super().__new__(cls)
+
+    def __init__(self, vars=None, constraints=None, adaptive=True, vpool=None,
+                 propagation='pb'):
         """
             Constructor.
+
+            The optional parameter ``propagation`` determines how linear
+            constraints are used in propagation: as pseudo-Boolean constraints
+            by :class:`.BooleanEngine` (``'pb'``, the default) or over the
+            bounds of the integer variables (``'bounds'``), in which case an
+            instance of :class:`BoundsEngine` is created and the ``adaptive``
+            argument is ignored.
 
             :param vars: :class:`.Integer` variables
             :param constraints: optional constraints to bootstrap with
             :param adaptive: enable adaptive mode in the Boolean engine
             :param vpool: optional shared IDPool for auxiliary variables
+            :param propagation: ``'pb'`` or ``'bounds'``
 
             :type vars: list of :class:`.Integer`
             :type constraints: list of :class:`.LinearExpr`
             :type adaptive: bool
             :type vpool: :class:`.IDPool` or None
+            :type propagation: str
         """
+
+        assert propagation in ('pb', 'bounds'), f'Unknown propagation mode {propagation}'
 
         # sets for storing encoded and attached variables
         self._venc, self._vatt = set(), set()
@@ -2781,6 +2808,444 @@ class IntegerEngine(BooleanEngine):
         """
 
         return self.decode(lits, vars=vars)
+
+
+#
+#==============================================================================
+class BoundsEngine(IntegerEngine):
+    """
+        Integer engine propagating linear constraints over the bounds of
+        integer variables, as done in lazy clause generation solvers. It is
+        created by ``IntegerEngine(..., propagation='bounds')`` and has the
+        same modelling interface as :class:`IntegerEngine`.
+
+        Similar to :class`.IntegerEngine`, this is a rather limited
+        experimental prototype serving illustrative purposes. If performance
+        is crucial, use a proper LCG solver.
+
+        Each linear constraint is turned back into its integer form
+        :math:`\\sum a_i x_i \\leq b` with integer coefficients. Given the
+        current bounds :math:`[l_i, u_i]` of the variables, its slack is
+        :math:`s = b - \\sum_{a_i > 0} a_i l_i - \\sum_{a_i < 0} a_i u_i`. A
+        negative slack is a conflict. Otherwise, the constraint propagates
+        :math:`x_i \\leq l_i + \\lfloor s / a_i \\rfloor` if :math:`a_i > 0`
+        and :math:`x_i \\geq u_i - \\lfloor s / (-a_i) \\rfloor` if :math:`a_i
+        < 0`. Each propagation is explained by one bound literal per other
+        variable.
+
+        Integer variables are reasoned about as integers if they use the
+        ``'order'`` or ``'coupled'`` encoding. All the other literals, e.g.
+        direct-encoded values or selectors of reified constraints, are
+        treated as 0/1 variables, for which the rule above is the
+        pseudo-Boolean rule of :class:`.BooleanEngine`.
+
+        .. note::
+
+            Drafted with Claude. Use at your own risk. :-)
+
+    """
+
+    def __init__(self, vars=None, constraints=None, adaptive=True, vpool=None,
+                 propagation='bounds'):
+        """
+            Constructor.
+        """
+
+        # the state below must exist before the parent constructor adds the constraints
+
+        # variables: integers and literals seen as 0/1 variables
+        self._idx = {}                   # Integer or ('lit', lit) -> index
+        self._dlb, self._dub = [], []    # declared bounds
+        self._lb, self._ub = [], []      # current bounds
+        self._rlb, self._rub = [], []    # bounds fixed at the root
+        self._ge = []                    # index -> {k: literal of x >= k}
+        self._events = {}                # literal -> [(index, is_lower, bound)]
+        self._wlb, self._wub = [], []    # index -> constraints to wake up
+
+        # linear constraints (terms, bound), terms being (coeff, index)
+        self._lin = []
+        self._queue, self._inq = [], []
+        self._root_done = False
+
+        # trails of bound changes and propagated literals, per level
+        self._btrail, self._blim = [], []
+        self._ptrail, self._plim = [], []
+        self._reason = {}
+
+        # a clause falsified by a model, to be added by the solver
+        self._conflict = None
+
+        # conflicts found by the engine
+        self.nconflicts = 0
+
+        super().__init__(vars=vars, constraints=constraints, adaptive=False,
+                         vpool=vpool, propagation='bounds')
+
+    def _new_index(self, key, lb, ub, ge):
+        """
+            Create a variable with given bounds and order literals.
+        """
+
+        i = len(self._lb)
+        self._idx[key] = i
+
+        self._dlb.append(lb)
+        self._dub.append(ub)
+        self._lb.append(lb)
+        self._ub.append(ub)
+        self._rlb.append(lb)
+        self._rub.append(ub)
+        self._ge.append(ge)
+        self._wlb.append([])
+        self._wub.append([])
+
+        for k, lit in ge.items():
+            self._events.setdefault(lit, []).append((i, True, k))
+            self._events.setdefault(-lit, []).append((i, False, k - 1))
+
+            if self.solver is not None:
+                self.solver.observe(abs(lit))
+
+        return i
+
+    def _int_index(self, var):
+        """
+            Index of an order-encoded integer variable.
+        """
+
+        if var in self._idx:
+            return self._idx[var]
+
+        return self._new_index(var, var.lb, var.ub, var.gelits)
+
+    def _lit_index(self, lit):
+        """
+            Index of a literal seen as a 0/1 variable.
+        """
+
+        if ('lit', lit) in self._idx:
+            return self._idx[('lit', lit)]
+
+        return self._new_index(('lit', lit), 0, 1, {1: lit})
+
+    def _add_constraint_internal(self, constr):
+        """
+            Turn a linearized constraint back into integer form and register it.
+        """
+
+        lits, bound = constr[1][0], constr[1][1]
+        weights = {} if len(constr[1]) == 2 else constr[1][2]
+
+        # a literal may appear multiple times, its weights add up
+        wmap = Counter()
+        for l in lits:
+            wmap[l] += weights[l] if weights else 1
+
+        # fractional numbers are scaled to integers, exactly
+        if self._intlike(bound) and all(self._intlike(w) for w in wmap.values()):
+            bound = int(bound)
+            wmap = {l: int(w) for l, w in wmap.items()}
+        else:
+            den = 1
+            for w in wmap.values():
+                d = Fraction(w).denominator
+                den = den * d // math.gcd(den, d)
+
+            bound = math.floor(Fraction(bound) * den)
+            wmap = {l: int(Fraction(w) * den) for l, w in wmap.items()}
+
+        # grouping the order literals by their integer variable
+        groups, rest = {}, []
+        for l, w in wmap.items():
+            obj = self.vpool.obj(abs(l)) if self.vpool is not None else None
+            if isinstance(obj, tuple) and len(obj) == 3 and \
+                    isinstance(obj[0], Integer) and obj[1] == 'ge':
+                group = groups.setdefault(obj[0], {})
+                if obj[2] not in group:
+                    group[obj[2]] = (l, w)
+                    continue
+
+            rest.append((l, w))
+
+        # the weighted literals of a group are coeff * X + const
+        terms = []
+        for var, group in groups.items():
+            term = var._linear_term('ge', group)
+            if term is None:
+                rest.extend(group.values())
+            else:
+                coeff, const = term
+                bound -= const
+                if coeff:
+                    terms.append((coeff, self._int_index(var)))
+
+        # the rest are treated as individual 0/1 variables
+        for l, w in rest:
+            if w:
+                terms.append((w, self._lit_index(l)))
+
+        # trivially falsified or satisfied constraints
+        lo = sum(a * (self._dlb[i] if a > 0 else self._dub[i]) for a, i in terms)
+        hi = sum(a * (self._dub[i] if a > 0 else self._dlb[i]) for a, i in terms)
+        if lo > bound:
+            self._add_clause([])
+            return
+        if hi <= bound:
+            return
+
+        c = len(self._lin)
+        self._lin.append((terms, bound))
+
+        # a positive term is woken up by its lower bound, a negative one
+        # by its upper bound, as these are the bounds the slack depends on
+        for a, i in terms:
+            if a > 0:
+                self._wlb[i].append(c)
+            else:
+                self._wub[i].append(c)
+
+        # the constraint has to propagate at least once, at the root
+        self._inq.append(True)
+        self._queue.append(c)
+        self._root_done = False
+
+    def add_constraint(self, constraint):
+        """
+            Add a :class:`.BooleanEngine`-style ``'linear'`` constraint.
+            Parity constraints are not supported.
+        """
+
+        if constraint[0] != 'linear':
+            raise NotImplementedError('Only linear constraints are supported')
+
+        self._add_constraint_internal(constraint)
+
+    def setup_observe(self, solver):
+        """
+            Add the clauses to the solver and observe all order literals.
+
+            :param solver: SAT solver instance
+            :type solver: :class:`pysat.solvers.Cadical195`
+        """
+
+        super().setup_observe(solver)
+
+        for var in {abs(l) for l in self._events}:
+            solver.observe(var)
+
+    def _wake(self, constraints):
+        """
+            Put constraints into the propagation queue.
+        """
+
+        for c in constraints:
+            if not self._inq[c]:
+                self._inq[c] = True
+                self._queue.append(c)
+
+    def _clear_queue(self):
+        """
+            Empty the propagation queue.
+        """
+
+        for c in self._queue:
+            self._inq[c] = False
+
+        self._queue.clear()
+
+    def on_assignment(self, lit, fixed=False):
+        """
+            Tighten the bounds given an assigned literal.
+        """
+
+        for i, lower, k in self._events.get(lit, ()):
+            if lower:
+                # x_i >= k, bounds fixed at the root are also kept apart
+                if fixed and k > self._rlb[i]:
+                    self._rlb[i] = k
+                if k > self._lb[i]:
+                    self._btrail.append((i, self._lb[i], self._ub[i]))
+                    self._lb[i] = k
+                    self._wake(self._wlb[i])
+            else:
+                # x_i <= k
+                if fixed and k < self._rub[i]:
+                    self._rub[i] = k
+                if k < self._ub[i]:
+                    self._btrail.append((i, self._lb[i], self._ub[i]))
+                    self._ub[i] = k
+                    self._wake(self._wub[i])
+
+    def on_new_level(self):
+        """
+            Open a new decision level.
+        """
+
+        self._blim.append(len(self._btrail))
+        self._plim.append(len(self._ptrail))
+
+    def on_backtrack(self, to):
+        """
+            Undo the bound changes and propagations above a given level.
+        """
+
+        if len(self._blim) > to:
+            blen, plen = self._blim[to], self._plim[to]
+            del self._blim[to:]
+            del self._plim[to:]
+
+            # restoring the bounds
+            while len(self._btrail) > blen:
+                i, lb, ub = self._btrail.pop()
+                self._lb[i] = max(lb, self._rlb[i])
+                self._ub[i] = min(ub, self._rub[i])
+
+            # forgetting the reasons of the unassigned literals
+            while len(self._ptrail) > plen:
+                self._reason.pop(self._ptrail.pop(), None)
+
+        # the queued constraints were woken up by undone assignments
+        self._clear_queue()
+
+        # the initial propagation was not completed at the root
+        if to == 0 and not self._root_done:
+            self._wake(range(len(self._lin)))
+
+    def _explain(self, terms):
+        """
+            Construct a list containing the current bound literal of each term
+            (all of them true), or ``0`` if the term is at its declared bound.
+        """
+
+        expl = []
+        for a, i in terms:
+            if a > 0 and self._lb[i] > self._dlb[i]:
+                expl.append(self._ge[i][self._lb[i]])
+            elif a < 0 and self._ub[i] < self._dub[i]:
+                expl.append(-self._ge[i][self._ub[i] + 1])
+            else:
+                expl.append(0)
+
+        return expl
+
+    def propagate(self):
+        """
+            Propagate the queued constraints over the current bounds.
+        """
+
+        out = []
+        lb, ub, ge, reason = self._lb, self._ub, self._ge, self._reason
+
+        while self._queue:
+            c = self._queue.pop()
+            self._inq[c] = False
+            terms, bound = self._lin[c]
+
+            # the slack of the constraint under the current bounds
+            slack = bound
+            for a, i in terms:
+                slack -= a * (lb[i] if a > 0 else ub[i])
+
+            # the bound literals, collected once, if needed
+            expl = None
+
+            if slack < 0:
+                # conflict: propagating the negation of a true literal
+                self.nconflicts += 1
+                expl = self._explain(terms)
+                for t, l in enumerate(expl):
+                    if l:
+                        break
+
+                reason[-l] = (expl, t)
+                self._ptrail.append(-l)
+                out.append(-l)
+                self._clear_queue()
+                return out
+
+            for t, (a, i) in enumerate(terms):
+                if a > 0:
+                    # the new upper bound of the variable
+                    k = lb[i] + slack // a
+                    if k >= ub[i]:
+                        continue
+                    lit = -ge[i][k + 1]
+                else:
+                    # the new lower bound of the variable
+                    k = ub[i] - slack // -a
+                    if k <= lb[i]:
+                        continue
+                    lit = ge[i][k]
+
+                if lit not in reason:
+                    if expl is None:
+                        expl = self._explain(terms)
+
+                    # the reason clause is built only if requested
+                    reason[lit] = (expl, t)
+                    self._ptrail.append(lit)
+                    out.append(lit)
+
+        if not self._blim:
+            self._root_done = True
+
+        return out
+
+    def provide_reason(self, lit):
+        """
+            Return the reason clause of a propagated literal, i.e. the bound
+            literals of all the terms but the propagating one.
+        """
+
+        expl, skip = self._reason[lit]
+        return [lit] + [-l for t, l in enumerate(expl) if l and t != skip]
+
+    def check_model(self, model):
+        """
+            Check if a given model satisfies all the constraints.
+        """
+
+        mset = set(model)
+
+        # the values of all the variables in the model
+        vals = []
+        for i, ge in enumerate(self._ge):
+            val = self._dlb[i]
+            for k, l in ge.items():
+                if k > val and l in mset:
+                    val = k
+            vals.append(val)
+
+        for terms, bound in self._lin:
+            if sum(a * vals[i] for a, i in terms) > bound:
+                # the bound literals of the model
+                clause = []
+                for a, i in terms:
+                    if a > 0 and vals[i] > self._dlb[i]:
+                        clause.append(-self._ge[i][vals[i]])
+                    elif a < 0 and vals[i] < self._dub[i]:
+                        clause.append(self._ge[i][vals[i] + 1])
+
+                self._conflict = clause
+                self.nconflicts += 1
+                return False
+
+        return True
+
+    def has_clause(self):
+        """
+            Check whether a clause falsified by the last model is pending.
+        """
+
+        return self._conflict is not None
+
+    def add_clause(self):
+        """
+            Extract the pending clause.
+        """
+
+        clause, self._conflict = self._conflict, None
+        return clause
 
 
 # example usage
