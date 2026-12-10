@@ -194,6 +194,17 @@
     automatically around every solving call and may also be invoked
     explicitly.
 
+    Solvers can be used in multithreaded programs, including free-threaded
+    builds of Python, where they run without the GIL, as long as each solver
+    object is used by one thread at a time. PySAT does no locking of its own,
+    so a solver object (or any other stateful object, e.g.
+    :class:`.pysat.card.ITotalizer`) shared by several threads must be
+    protected by the user, e.g. with a :class:`threading.Lock`. Lists and
+    other arguments passed to a method should not be modified by other threads
+    during the call either. Otherwise, the Python interpreter may crash. The
+    only exception is :meth:`Solver.interrupt`, which is meant to be called
+    from another thread while the solver is running.
+
     ==============
     Module details
     ==============

@@ -450,14 +450,10 @@ def within(count, lower, upper):
     return True
 
 
-# bounds that are not integers, out of range or inverted, for vectors of
-# length 2
+# bounds that are out of range or inverted, for vectors of length 2
 BAD_BOUNDS = [pytest.param(3, None, id='lower_too_large'),
               pytest.param(None, -1, id='negative_upper'),
-              pytest.param(2, 1, id='inverted'),
-              pytest.param(1.5, None, id='float'),
-              pytest.param(None, '1', id='string'),
-              pytest.param(True, None, id='bool')]
+              pytest.param(2, 1, id='inverted')]
 
 
 def test_overlap_example():
@@ -500,12 +496,14 @@ def test_overlap_shared_variables():
 
 
 def test_overlap_always_holds():
-    # a bound that always holds adds no clauses
+    # a bound that always holds adds no clauses, and no helper variables
+    # are created if both bounds always hold
     a, b = vectors(3, 3)
 
     assert VecEnc.overlap(a, b, lower=0).clauses == []
     assert VecEnc.overlap(a, b, upper=3).clauses == []
     assert VecEnc.overlap(a, b, lower=-1, upper=5).clauses == []
+    assert VecEnc.overlap(a, b, lower=0, top_id=10).nv == 10
 
 
 def test_overlap_numbering():
@@ -547,6 +545,7 @@ def test_overlap_not_literals(a, b):
 def test_overlap_different_lengths():
     with pytest.raises(ValueError):
         VecEnc.overlap([1, 2], [3], upper=1)
+
 
 def difference_count(left, right):
     """
@@ -605,12 +604,14 @@ def test_hamming_shared_variables():
 
 
 def test_hamming_always_holds():
-    # a bound that always holds adds no clauses
+    # a bound that always holds adds no clauses, and no helper variables
+    # are created if both bounds always hold
     a, b = vectors(3, 3)
 
     assert VecEnc.hamming(a, b, lower=0).clauses == []
     assert VecEnc.hamming(a, b, upper=3).clauses == []
     assert VecEnc.hamming(a, b, lower=-1, upper=5).clauses == []
+    assert VecEnc.hamming(a, b, lower=0, top_id=10).nv == 10
 
 
 def test_hamming_numbering():

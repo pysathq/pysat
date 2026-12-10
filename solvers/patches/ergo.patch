@@ -42,7 +42,7 @@
 +#-------------------------------------------------------------------------------
 --- solvers/ergo_prepatch_ref/pysat_shim.c
 +++ solvers/ergo/pysat_shim.c
-@@ -0,0 +1,408 @@
+@@ -0,0 +1,414 @@
 +/*
 + * pysat_shim.c
 + *
@@ -90,22 +90,28 @@
 +//=============================================================================
 +int ergo_shim_add_cl(struct ergo *s, const int *lits, int n, int max_var)
 +{
-+	// ergo_add_cl() treats the clause as scratch, so one buffer per thread
-+	// serves every call; thread-local for free-threaded builds of Python
-+	static _Thread_local struct clause *cl = NULL;
-+	static _Thread_local int cap = -1;   // -1: the n == 0 first call allocates
++	// ergo_add_cl() treats the clause as scratch, so a short clause is put
++	// on the stack and only a long one is allocated (and freed below)
++	union {
++		struct clause cl;
++		char bytes[sizeof(struct clause) + 64 * sizeof(int)];
++	} buf;
++	struct clause *cl = &buf.cl;
 +
-+	if (n > cap) {
-+		cl  = realloc(cl, sizeof(struct clause) + n * sizeof(int));
-+		cap = n;
-+	}
++	if (n > 64)
++		cl = malloc(sizeof(struct clause) + n * sizeof(int));
 +
 +	ergo_shim_declare(s, max_var);
 +
 +	memcpy(cl->lits, lits, n * sizeof(int));
 +	cl_init_hdr(cl, n, false);
 +
-+	return ergo_add_cl(s, cl);
++	int res = ergo_add_cl(s, cl);
++
++	if (cl != &buf.cl)
++		free(cl);
++
++	return res;
 +}
 +
 +//

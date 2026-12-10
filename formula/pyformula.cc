@@ -111,8 +111,8 @@ PyMODINIT_FUNC PyInit_pyformula(void)
 		return NULL;
 
 #ifdef Py_GIL_DISABLED
-	// no mutable state is shared between threads here, so the module can run
-	// without the GIL on free-threaded builds of Python
+	// the parsers keep no global state, so the module can run without
+	// the GIL on free-threaded builds of Python
 	PyUnstable_Module_SetGIL(m, Py_MOD_GIL_NOT_USED);
 #endif
 

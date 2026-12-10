@@ -36,7 +36,7 @@
     vector ``[1, -2]`` takes the value :math:`(1, 1)` under the assignment
     :math:`\\{x_1 = 1, x_2 = 0\\}`.
 
-    Currently, the module supports *lexicographic ordering* constraints.
+    The module supports *lexicographic ordering* constraints over vectors.
     Given vectors :math:`a = (a_1, \\ldots, a_n)` and
     :math:`b = (b_1, \\ldots, b_m)`, vector :math:`a` is lexicographically
     smaller than :math:`b`, written :math:`a <_{lex} b`, if either
@@ -273,7 +273,8 @@ class VecEnc(object):
             :meth:`hamming`, :meth:`overlap` and :meth:`disjoint`. It checks
             that a bound is given, checks the vectors, their lengths and the
             bounds, and then sets up the pool. A given pool is left unchanged
-            if a check fails.
+            if a check fails. Bounds that always hold, i.e. ``lower <= 0``
+            or ``upper >= len(a)``, are returned as ``None``.
 
             :param a: the left-hand side vector of literals.
             :param b: the right-hand side vector of literals.
@@ -291,20 +292,14 @@ class VecEnc(object):
 
             :raises ValueError: if a vector contains something other than a
                 non-zero integer, if the vectors have different lengths, or
-                if a bound is not an integer, or is out of range or
-                inverted.
+                if a bound is out of range or inverted.
 
-            :rtype: tuple(list(int), list(int), :class:`.IDPool`)
+            :rtype: tuple(list(int), list(int), int or None, int or None,
+                :class:`.IDPool`)
         """
 
         assert lower is not None or upper is not None, (
             'You need to define a lower or an upper bound.')
-
-        # bool is a subclass of int, but True is not a bound of 1
-        for bound in (lower, upper):
-            integral = isinstance(bound, numbers.Integral)
-            if bound is not None and (not integral or isinstance(bound, bool)):
-                raise ValueError('Not an integer bound: {0!r}'.format(bound))
 
         a, b = cls._check_vectors([a, b])
 
@@ -325,9 +320,17 @@ class VecEnc(object):
             message = 'Lower bound {0} is larger than upper bound {1}'
             raise ValueError(message.format(lower, upper))
 
+        # the count is between 0 and len(a), so a lower bound of at most 0
+        # and an upper bound of at least len(a) always hold
+        if lower is not None and lower <= 0:
+            lower = None
+
+        if upper is not None and upper >= len(a):
+            upper = None
+
         vpool = cls._setup_pool([a, b], top_id, vpool)
 
-        return a, b, vpool
+        return a, b, lower, upper, vpool
 
     @classmethod
     def _bound_count(cls, x, if_clauses, only_if_clauses, lower, upper,
@@ -340,8 +343,8 @@ class VecEnc(object):
             true only if the position counts. An upper bound needs only the
             former, because a true ``x[i]`` at a position that doesn't count
             only makes the bound harder to meet. Likewise, a lower bound needs
-            only the latter. Each bound thus adds just the clauses it needs,
-            and a bound that always holds adds none.
+            only the latter. Each bound thus adds just the clauses it needs.
+            Bounds that always hold are expected to be ``None`` here.
 
             :param x: the helper variables, one for each position.
             :param if_clauses: the clauses forcing ``x[i]`` to be true if
@@ -364,13 +367,11 @@ class VecEnc(object):
 
         clauses = []
 
-        # the count is between 0 and len(x), so a lower bound of at most 0
-        # and an upper bound of at least len(x) always hold
-        if upper is not None and upper < len(x):
+        if upper is not None:
             clauses += if_clauses
             clauses += CardEnc.atmost(x, bound=upper, vpool=vpool).clauses
 
-        if lower is not None and lower > 0:
+        if lower is not None:
             clauses += only_if_clauses
             clauses += CardEnc.atleast(x, bound=lower, vpool=vpool).clauses
 
@@ -488,9 +489,10 @@ class VecEnc(object):
             which is linked to whether the vectors differ there, and bounds
             the number of true helper variables with
             :class:`pysat.card.CardEnc`. A bound that always holds, i.e.
-            ``lower <= 0`` or ``upper >= len(a)``, adds no clauses. The
-            helper variables of the encoding are numbered as described in
-            :class:`VecEnc`.
+            ``lower <= 0`` or ``upper >= len(a)``, adds no clauses, and if
+            both bounds always hold, no helper variables are created
+            either. The helper variables of the encoding are numbered as
+            described in :class:`VecEnc`.
 
             :param a: the left-hand side vector of literals.
             :param b: the right-hand side vector of literals.
@@ -508,9 +510,9 @@ class VecEnc(object):
 
             :raises ValueError: if a vector contains something other than a
                 non-zero integer, if the vectors have different lengths, or
-                if a bound is not an integer, or is out of range or
-                inverted, i.e. ``lower`` is larger than ``len(a)`` or than
-                ``upper``, or ``upper`` is negative.
+                if a bound is out of range or inverted, i.e. ``lower`` is
+                larger than ``len(a)`` or than ``upper``, or ``upper`` is
+                negative.
 
             :rtype: :class:`pysat.formula.CNF`
 
@@ -530,12 +532,15 @@ class VecEnc(object):
                 True
         """
 
-        a, b, vpool = cls._setup_bounded_pair(
+        a, b, lower, upper, vpool = cls._setup_bounded_pair(
             a, b, lower, upper, top_id, vpool)
+
+        # no helper variables are needed if both bounds always hold
+        size = len(a) if lower is not None or upper is not None else 0
 
         # x[i] stands for "a[i] and b[i] differ": if_differ makes it true if
         # they do, and only_if_differ makes it true only if they do
-        x = [vpool.id() for _ in range(len(a))]
+        x = [vpool.id() for _ in range(size)]
         if_differ, only_if_differ = [], []
 
         for ai, bi, xi in zip(a, b, x):
@@ -562,9 +567,10 @@ class VecEnc(object):
             which is linked to whether both vectors are true there, and
             bounds the number of true helper variables with
             :class:`pysat.card.CardEnc`. A bound that always holds, i.e.
-            ``lower <= 0`` or ``upper >= len(a)``, adds no clauses. The
-            helper variables of the encoding are numbered as described in
-            :class:`VecEnc`.
+            ``lower <= 0`` or ``upper >= len(a)``, adds no clauses, and if
+            both bounds always hold, no helper variables are created
+            either. The helper variables of the encoding are numbered as
+            described in :class:`VecEnc`.
 
             :param a: the left-hand side vector of literals.
             :param b: the right-hand side vector of literals.
@@ -582,9 +588,9 @@ class VecEnc(object):
 
             :raises ValueError: if a vector contains something other than a
                 non-zero integer, if the vectors have different lengths, or
-                if a bound is not an integer, or is out of range or
-                inverted, i.e. ``lower`` is larger than ``len(a)`` or than
-                ``upper``, or ``upper`` is negative.
+                if a bound is out of range or inverted, i.e. ``lower`` is
+                larger than ``len(a)`` or than ``upper``, or ``upper`` is
+                negative.
 
             :rtype: :class:`pysat.formula.CNF`
 
@@ -604,12 +610,15 @@ class VecEnc(object):
                 True
         """
 
-        a, b, vpool = cls._setup_bounded_pair(
+        a, b, lower, upper, vpool = cls._setup_bounded_pair(
             a, b, lower, upper, top_id, vpool)
+
+        # no helper variables are needed if both bounds always hold
+        size = len(a) if lower is not None or upper is not None else 0
 
         # x[i] stands for "a[i] and b[i] are both true": if_both makes it
         # true if they are, and only_if_both makes it true only if they are
-        x = [vpool.id() for _ in range(len(a))]
+        x = [vpool.id() for _ in range(size)]
         if_both, only_if_both = [], []
 
         for ai, bi, xi in zip(a, b, x):
@@ -660,7 +669,7 @@ class VecEnc(object):
         """
 
         # disjoint means an intersection size of at most 0
-        a, b, vpool = cls._setup_bounded_pair(
+        a, b, _, _, vpool = cls._setup_bounded_pair(
             a, b, lower=None, upper=0, top_id=top_id, vpool=vpool)
 
         # a[i] and b[i] are never both true

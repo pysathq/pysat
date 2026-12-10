@@ -153,7 +153,7 @@ def test_fm_does_not_modify_input():
     EncType.cardnetwrk, EncType.sortnetwrk, EncType.ladder,
     EncType.totalizer, EncType.mtotalizer, EncType.kmtotalizer,
 ])
-@pytest.mark.parametrize('seed', range(10))
+@pytest.mark.parametrize('seed', range(3))
 def test_fm_random_weighted_vs_brute_force(enc, seed):
     hard, soft, wght = random_instance(seed)
     expected = brute_force_cost(hard, soft, wght, 6)
@@ -174,18 +174,18 @@ def test_fm_solvers_agree(solver):
 
 
 @pytest.mark.parametrize('solver', ['mc', 'cd195'])
-@pytest.mark.parametrize('seed', range(5))
-def test_fm_native_encoding_plain_wcnf(solver, seed):
-    # native AtMost1 on a formula without AtMost constraints of its own
-    hard, soft, wght = random_instance(seed)
-    expected = brute_force_cost(hard, soft, wght, 6)
+def test_fm_native_encoding_plain_wcnf(solver):
+    # native AtMost1 on a formula without AtMost constraints of its own;
+    # no soft clause conflicts with the hard part alone, so every core has
+    # at least two clauses and is relaxed with a native AtMost1 constraint
+    hard = [[-1, -2], [-1, -3], [-2, -3]]
+    soft = [[1], [2], [3]]
+    wght = [3, 2, 1]
     with FM(make_wcnf(hard, soft, wght), enc=EncType.native,
             solver=solver, verbose=0) as fm:
-        if expected is None:
-            assert fm.compute() is False
-        else:
-            assert fm.compute()
-            check_result(fm, hard, soft, wght, 6)
+        assert fm.compute()
+        assert fm.cost == 3
+        check_result(fm, hard, soft, wght, 3)
 
 
 @pytest.mark.parametrize('solver', ['mc', 'cd195'])

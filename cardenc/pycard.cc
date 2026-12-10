@@ -224,8 +224,9 @@ PyMODINIT_FUNC PyInit_pycard(void)
 		return NULL;
 
 #ifdef Py_GIL_DISABLED
-	// no mutable state is shared between threads here, so the module can run
-	// without the GIL on free-threaded builds of Python
+	// the module does not rely on the GIL, so it can run without it on
+	// free-threaded builds of Python; note that an iterative encoding
+	// object must still not be used by several threads at once
 	PyUnstable_Module_SetGIL(m, Py_MOD_GIL_NOT_USED);
 #endif
 
