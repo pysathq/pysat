@@ -90,10 +90,10 @@
 +//=============================================================================
 +int ergo_shim_add_cl(struct ergo *s, const int *lits, int n, int max_var)
 +{
-+	// ergo_add_cl() treats the clause as scratch, so one buffer serves
-+	// every call; safe to share because no Python runs below this point
-+	static struct clause *cl = NULL;
-+	static int cap = -1;   // -1, so that the n == 0 first call allocates
++	// ergo_add_cl() treats the clause as scratch, so one buffer per thread
++	// serves every call; thread-local for free-threaded builds of Python
++	static _Thread_local struct clause *cl = NULL;
++	static _Thread_local int cap = -1;   // -1: the n == 0 first call allocates
 +
 +	if (n > cap) {
 +		cl  = realloc(cl, sizeof(struct clause) + n * sizeof(int));
