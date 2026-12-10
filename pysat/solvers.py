@@ -1992,6 +1992,8 @@ class Cadical103(_SolverBackend):
         """
 
         if self.cadical:
+            assumptions = list(assumptions)
+
             if self.use_timer:
                 start_time = process_time()
 
@@ -2012,6 +2014,8 @@ class Cadical103(_SolverBackend):
         """
 
         if self.cadical:
+            assumptions = list(assumptions)
+
             if self.use_timer:
                  start_time = process_time()
 
@@ -2327,6 +2331,8 @@ class Cadical153(_SolverBackend):
         """
 
         if self.cadical:
+            assumptions = list(assumptions)
+
             if self.use_timer:
                 start_time = process_time()
 
@@ -2347,6 +2353,8 @@ class Cadical153(_SolverBackend):
         """
 
         if self.cadical:
+            assumptions = list(assumptions)
+
             if self.use_timer:
                  start_time = process_time()
 
@@ -2746,6 +2754,8 @@ class Cadical195(_SolverBackend):
         """
 
         if self.cadical:
+            assumptions = list(assumptions)
+
             if self.use_timer:
                 start_time = process_time()
 
@@ -2766,6 +2776,8 @@ class Cadical195(_SolverBackend):
         """
 
         if self.cadical:
+            assumptions = list(assumptions)
+
             if self.use_timer:
                  start_time = process_time()
 
@@ -3313,6 +3325,8 @@ class Cadical300(_SolverBackend):
         """
 
         if self.cadical:
+            assumptions = list(assumptions)
+
             self.sync_vars()
 
             if self.use_timer:
@@ -3337,6 +3351,8 @@ class Cadical300(_SolverBackend):
         """
 
         if self.cadical:
+            assumptions = list(assumptions)
+
             self.sync_vars()
 
             if self.use_timer:
@@ -6260,6 +6276,8 @@ class Lingeling(_SolverBackend):
         """
 
         if self.lingeling:
+            assumptions = list(assumptions)
+
             if self.use_timer:
                  start_time = process_time()
 
