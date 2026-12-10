@@ -10,6 +10,22 @@ then to keep it up-to-date is good idea.
 
 <!-- # Changelog and more -->
 
+## 10.12.2026 (*1.9.dev27*)
+
+-   Support of free-threaded Python builds (thanks to
+    [zxqfd555](https://github.com/zxqfd555)).
+-   Fixed a race between propagator failures in different threads (thanks to
+    [zxqfd555](https://github.com/zxqfd555)).
+-   Added a few more methods to `VecEnc` (thanks to
+    [ColourfulPizza](https://github.com/ColourfulPizza)).
+-   Added `MatEnc` (thanks to
+    [ColourfulPizza](https://github.com/ColourfulPizza)).
+-   Fixed native AtMost1 constraints in FM on plain WCNF (thanks to
+    [arnab-007](https://github.com/arnab-007)).
+-   Added tests for FM (thanks to [arnab-007](https://github.com/arnab-007)).
+-   Bounds propagation in `IntegerEngine` (see `BoundsEngine`).
+-   A note on using PySAT in multithreaded programs.
+
 ## 6.12.2026 (*1.9.dev26*)
 
 -   Fixed a bug in `.to_alien()` (thanks to [0xeriiic](https://github.com/0xeriiic)).
