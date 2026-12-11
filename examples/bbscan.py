@@ -142,7 +142,7 @@ class BBScan:
             Constructor.
         """
 
-        self.formula = formula
+        self.oracle = None
 
         # the clauses the oracle gets; for a non-clausal formula these are
         # the clauses of its clausal representation (formula.clauses holds
@@ -157,7 +157,6 @@ class BBScan:
 
         self.focuscl = list(range(len(self.clauses))) if rotate else []
         self.verbose = verbose
-        self.oracle  = None
 
         # implicant reduction heuristics
         self.rotate = rotate

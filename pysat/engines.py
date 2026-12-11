@@ -167,6 +167,7 @@ class LinearConstraint:
         # None is needed here for propagation without an assignment
         self.lset = set(self.lits + [None])
         self.lval = None
+        self.lorg = None
 
         # a model that falsifies the constraint (if any)
         self.fmod = None
@@ -218,13 +219,15 @@ class LinearConstraint:
         for lit in self.lits:
             to_watch[lit].append(self)
 
-    def attach_values(self, values):
+    def attach_values(self, values, origin=None):
         """
             Give the constraint access to centralised values exposed from
-            :class:`BooleanEngine`.
+            :class:`BooleanEngine`, and to its map of which constraint
+            propagated which literal.
         """
 
         self.lval = values
+        self.lorg = origin
 
     def propagate_unweighted(self, lit=None):
         """
@@ -233,14 +236,16 @@ class LinearConstraint:
             left-hand side are assigned to true.
         """
 
-        if not self.expl:
-            self.vcnt += self.wght[lit]
+        self.vcnt += self.wght[lit]
 
-            if self.vcnt == self.rbnd:  # this is when we should propagate
+        if self.vcnt == self.rbnd:  # this is when we should propagate
+            # skipping literals already propagated by any constraint
+            to_entail = [-l for l in self.lits if self.lval[abs(l)] is None and self.lorg[-l] is None]
+
+            if to_entail:
                 self.expl = [-l for l in self.lits if self.lval[abs(l)] == l]
-                to_entail = [-l for l in self.lits if self.lval[abs(l)] is None]
 
-                return to_entail
+            return to_entail
 
         return []
 
@@ -282,7 +287,7 @@ class LinearConstraint:
                     expl.append(-l)
                 elif val is None:
                     nunknown += 1
-                    if self.vcnt + self.wght[l] > self.rbnd and not self.expl[-l]:
+                    if self.vcnt + self.wght[l] > self.rbnd and self.lorg[-l] is None:
                         to_entail.append(-l)
 
             # are we done with constraint for now?
@@ -403,6 +408,7 @@ class ParityConstraint:
         # None is needed here for propagation without an assignment
         self.lset = set(self.lits + [None])
         self.lval = None
+        self.lorg = None
 
         # reason for the propagated literals
         self.expl = []
@@ -455,13 +461,15 @@ class ParityConstraint:
         self.wlst[+new].append(self)
         self.wlst[-new].append(self)
 
-    def attach_values(self, values):
+    def attach_values(self, values, origin=None):
         """
             Give the constraint access to centralised values exposed from
-            :class:`BooleanEngine`.
+            :class:`BooleanEngine`, and to its map of which constraint
+            propagated which literal.
         """
 
         self.lval = values
+        self.lorg = origin
 
     def propagate(self, lit=None):
         """
@@ -487,10 +495,15 @@ class ParityConstraint:
 
                     value ^= self.lval[v] in self.lset
                 else:  # failed to find a new watch!
-                    self.expl = [-self.lval[abs(self.lits[i])] for i in range(1, len(self.lits))]
                     to_entail = self.lits[0]
                     if value == self.rval:
                         to_entail *= -1
+
+                    # another constraint may have propagated it already
+                    if self.lorg[to_entail] is not None:
+                        return []
+
+                    self.expl = [-self.lval[abs(self.lits[i])] for i in range(1, len(self.lits))]
                     return [to_entail]
             elif self.zlev is not None:
                 self.expl, to_entail, self.zlev = [], self.zlev, None
@@ -678,6 +691,13 @@ class Propagator(object):
             list ``[]``, informing the solver that no propagation is made
             under the current assignment.
 
+            .. note::
+
+                Once the solver has assigned the returned literals and
+                notified the propagator of the new assignments, the method is
+                called again, until it returns ``[]``. Hence, it should not
+                return the same literals over and over.
+
             :rtype: int
         """
 
@@ -825,7 +845,7 @@ class BooleanEngine(Propagator):
 
         # giving constraints access to the values
         for cs in self.cons:
-            cs.attach_values(self.value)
+            cs.attach_values(self.value, self.origin)
 
         # currently, no solver is known to this propagator
         # this will be update upon calling self.setup_observe()
@@ -908,7 +928,7 @@ class BooleanEngine(Propagator):
                 self.solver.observe(var)
 
         # passing values to the constraint
-        cs.attach_values(self.value)
+        cs.attach_values(self.value, self.origin)
 
     def _add_constraint(self, cs):
         """

@@ -2558,7 +2558,7 @@ class IntegerEngine(BooleanEngine):
             # keep the observed variable list in sync before setup_observe()
             self.vars = sorted(self.vset)
 
-            cs.attach_values(self.value)
+            cs.attach_values(self.value, self.origin)
         else:
             # all good, resorting to BooleanEngine's add_constraint()
             super().add_constraint(constr)
@@ -2865,6 +2865,8 @@ class BoundsEngine(IntegerEngine):
         # linear constraints (terms, bound), terms being (coeff, index)
         self._lin = []
         self._queue, self._inq = [], []
+        self._wlev = []                    # level at which a constraint was queued
+        self._ltrail, self._llim = [], []  # constraints processed above that level
         self._root_done = False
 
         # trails of bound changes and propagated literals, per level
@@ -3006,6 +3008,7 @@ class BoundsEngine(IntegerEngine):
 
         # the constraint has to propagate at least once, at the root
         self._inq.append(True)
+        self._wlev.append(0)
         self._queue.append(c)
         self._root_done = False
 
@@ -3041,17 +3044,8 @@ class BoundsEngine(IntegerEngine):
         for c in constraints:
             if not self._inq[c]:
                 self._inq[c] = True
+                self._wlev[c] = len(self._blim)
                 self._queue.append(c)
-
-    def _clear_queue(self):
-        """
-            Empty the propagation queue.
-        """
-
-        for c in self._queue:
-            self._inq[c] = False
-
-        self._queue.clear()
 
     def on_assignment(self, lit, fixed=False):
         """
@@ -3083,6 +3077,7 @@ class BoundsEngine(IntegerEngine):
 
         self._blim.append(len(self._btrail))
         self._plim.append(len(self._ptrail))
+        self._llim.append(len(self._ltrail))
 
     def on_backtrack(self, to):
         """
@@ -3090,9 +3085,15 @@ class BoundsEngine(IntegerEngine):
         """
 
         if len(self._blim) > to:
-            blen, plen = self._blim[to], self._plim[to]
+            blen, plen, llen = self._blim[to], self._plim[to], self._llim[to]
             del self._blim[to:]
             del self._plim[to:]
+            del self._llim[to:]
+
+            # constraints processed late, i.e. above the level at which they
+            # were woken up, are woken up again
+            while len(self._ltrail) > llen:
+                self._wake((self._ltrail.pop(),))
 
             # restoring the bounds
             while len(self._btrail) > blen:
@@ -3100,12 +3101,15 @@ class BoundsEngine(IntegerEngine):
                 self._lb[i] = max(lb, self._rlb[i])
                 self._ub[i] = min(ub, self._rub[i])
 
-            # forgetting the reasons of the unassigned literals
+            # forgetting the reasons of the unassigned literals; the
+            # constraints that propagated them are woken up, as they may
+            # still propagate at the lower level
             while len(self._ptrail) > plen:
-                self._reason.pop(self._ptrail.pop(), None)
+                why = self._reason.pop(self._ptrail.pop(), None)
+                if why is not None:
+                    self._wake((why[2],))
 
-        # the queued constraints were woken up by undone assignments
-        self._clear_queue()
+        # (the queued constraints stay queued)
 
         # the initial propagation was not completed at the root
         if to == 0 and not self._root_done:
@@ -3139,6 +3143,8 @@ class BoundsEngine(IntegerEngine):
         while self._queue:
             c = self._queue.pop()
             self._inq[c] = False
+            if self._wlev[c] < len(self._blim):
+                self._ltrail.append(c)
             terms, bound = self._lin[c]
 
             # the slack of the constraint under the current bounds
@@ -3157,10 +3163,9 @@ class BoundsEngine(IntegerEngine):
                     if l:
                         break
 
-                reason[-l] = (expl, t)
+                reason[-l] = (expl, t, c)
                 self._ptrail.append(-l)
                 out.append(-l)
-                self._clear_queue()
                 return out
 
             for t, (a, i) in enumerate(terms):
@@ -3182,7 +3187,7 @@ class BoundsEngine(IntegerEngine):
                         expl = self._explain(terms)
 
                     # the reason clause is built only if requested
-                    reason[lit] = (expl, t)
+                    reason[lit] = (expl, t, c)
                     self._ptrail.append(lit)
                     out.append(lit)
 
@@ -3197,7 +3202,7 @@ class BoundsEngine(IntegerEngine):
             literals of all the terms but the propagating one.
         """
 
-        expl, skip = self._reason[lit]
+        expl, skip, _ = self._reason[lit]
         return [lit] + [-l for t, l in enumerate(expl) if l and t != skip]
 
     def check_model(self, model):
