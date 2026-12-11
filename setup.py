@@ -79,8 +79,8 @@ if platform.system() == 'Windows':
 
 # example and allies scripts to install as standalone executables
 #==============================================================================
-example_scripts = ['bbscan', 'bica', 'fm', 'genhard', 'lbx', 'lsu', 'mcsls',
-                   'models', 'musx', 'optux', 'primer', 'rc2']
+example_scripts = ['bbscan', 'bica', 'fm', 'genhard', 'hyper', 'lbx', 'lsu',
+                   'mcsls', 'models', 'musx', 'optux', 'primer', 'rc2']
 allies_scripts = ['approxmc', 'unigen']
 
 

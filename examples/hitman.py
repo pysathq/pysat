@@ -393,8 +393,9 @@ class Hitman(object):
                     use_cld=self.usecld, use_timer=True)
         else:  # 'sat'
             assert self.solver in SolverNames.minisatgh + \
-                    SolverNames.lingeling + SolverNames.cadical153 + \
-                    SolverNames.cadical195 + SolverNames.cadical300, \
+                    SolverNames.lingeling + SolverNames.ergo + \
+                    SolverNames.cadical153 + SolverNames.cadical195 + \
+                    SolverNames.cadical300, \
                     'Hard polarity setting is unsupported by {0}'.format(self.solver)
 
             # setting up a SAT solver, so that it supports the same interface
@@ -419,7 +420,7 @@ class Hitman(object):
                 self.oracle.start_mode(warm=True)
 
             # soft clauses are enforced by means of setting polarities
-            self.oracle.set_phases(literals=[self.phase * cl[0] for cl in formula.soft])
+            self.oracle.set_phases(literals=[self.phase * cl[0] for cl in formula.soft], hard=True)
 
             # "adding" the missing compute() and oracle_time() methods
             self.oracle.compute = lambda: [self.oracle.solve(), self.oracle.get_model()][-1]
@@ -449,7 +450,7 @@ class Hitman(object):
             self.phase *= -1
 
             # updating the preferences
-            self.oracle.set_phases(literals=[self.phase * (-v) for v in self.idpool.id2obj])
+            self.oracle.set_phases(literals=[self.phase * (-v) for v in self.idpool.id2obj], hard=True)
 
     def add_hard(self, clause, weights=None, no_obj=False):
         """
@@ -506,7 +507,7 @@ class Hitman(object):
                     self.oracle.vmap.i2e[vid] = vid
 
                 # setting variable polarities
-                self.oracle.set_phases(literals=[self.phase * (-vid) for vid in new_obj])
+                self.oracle.set_phases(literals=[self.phase * (-vid) for vid in new_obj], hard=True)
 
     def delete(self):
         """
@@ -579,7 +580,7 @@ class Hitman(object):
                 self.oracle.vmap.i2e[vid] = vid
 
             # setting variable polarities
-            self.oracle.set_phases(literals=[self.phase * (-vid) for vid in new_obj])
+            self.oracle.set_phases(literals=[self.phase * (-vid) for vid in new_obj], hard=True)
 
     def block(self, to_block, weights=None):
         """
@@ -621,7 +622,7 @@ class Hitman(object):
                 self.oracle.vmap.i2e[vid] = vid
 
             # setting variable polarities
-            self.oracle.set_phases(literals=[self.phase * (-vid) for vid in new_obj])
+            self.oracle.set_phases(literals=[self.phase * (-vid) for vid in new_obj], hard=True)
 
     def enumerate(self):
         """

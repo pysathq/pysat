@@ -42,7 +42,7 @@
 +#-------------------------------------------------------------------------------
 --- solvers/ergo_prepatch_ref/pysat_shim.c
 +++ solvers/ergo/pysat_shim.c
-@@ -0,0 +1,414 @@
+@@ -0,0 +1,428 @@
 +/*
 + * pysat_shim.c
 + *
@@ -381,10 +381,24 @@
 +	s->adapt_at = (uint64_t)at;
 +}
 +
-+// mirrors cli.c's set_emulation_mode(), via the setters above
++// mirrors cli.c's set_emulation_mode(), via the setters above; unlike
++// cli.c, a preset is applied to a live solver, possibly on top of another
++// one, so every preset starts from ergo's own defaults (see ergo_new())
 +//=============================================================================
 +void ergo_shim_set_emulate(struct ergo *s, const char *target)
 +{
++	ergo_shim_set_cla_decay      (s, 0.999);
++	ergo_shim_set_var_decay      (s, 0.95);
++	ergo_shim_set_restart_inc    (s, 2.0);
++	ergo_shim_set_restart_policy (s, "geom");
++	ergo_shim_set_reducedb_policy(s, "standard");
++	ergo_shim_set_ccmin_mode     (s, 0);
++	ergo_shim_set_phase_saving   (s, 0);
++	ergo_shim_set_keep_bin       (s, false);
++	ergo_shim_set_glucose_bump   (s, false);
++	ergo_shim_set_lcm            (s, false);
++	ergo_shim_set_adapt_at       (s, -1);
++
 +	if (!strcmp(target, "m2.0")) {
 +		ergo_shim_set_cla_decay(s, 0.999);
 +		ergo_shim_set_var_decay(s, 0.95);
@@ -427,7 +441,7 @@
 +		// conflicts (glucose421/core/Solver.cc:117)
 +		ergo_shim_set_adapt_at(s, 100000);
 +	}
-+	// anything else (including "none") is a no-op
++	// "none" keeps the defaults
 +}
 +
 +//

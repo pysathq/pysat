@@ -3790,6 +3790,9 @@ class Ergo(_SolverBackend):
             self.ergo = pysolvers.ergo_new()
             self.pengine = None
 
+            # emulating Glucose 3 by default, as it performs best
+            pysolvers.ergo_set(self.ergo, 'emulate', 'g3')
+
             if with_proof:
                 self.prfile = tempfile.TemporaryFile()
                 self.prfp = pysolvers.ergo_tracepr(self.ergo, self.prfile)
@@ -4012,7 +4015,9 @@ class Ergo(_SolverBackend):
             of the new solver object; otherwise, an exception may be
             thrown. Also note that ``emulate``, if present, is always
             applied first, so any other parameter given in the same call
-            overrides the emulated preset.
+            overrides the emulated preset. A new solver emulates Glucose 3
+            (``g3``) by default; use ``emulate`` set to ``none`` to get
+            Ergo's own defaults instead.
 
             .. note::
 
@@ -4024,8 +4029,10 @@ class Ergo(_SolverBackend):
             The list of available options:
 
                 * ``emulate``: emulate another solver's tuning -- one of
-                  ``m2.0``, ``m2.2``, ``g3``, ``g4.2`` (MiniSat 2.0/2.2,
-                  Glucose 3, Glucose 4.2)
+                  ``none``, ``m2.0``, ``m2.2``, ``g3``, ``g4.2`` (no
+                  emulation, MiniSat 2.0/2.2, Glucose 3, Glucose 4.2);
+                  each of them first restores Ergo's own defaults of the
+                  parameters any preset sets (default = ``g3``)
 
                 * ``cla-decay``: clause activity decay factor, in ``(0, 1]``
 
@@ -4076,6 +4083,8 @@ class Ergo(_SolverBackend):
         if self.ergo:
             # a preset, so it has to be applied before anything overriding it
             if 'emulate' in parameters:
+                assert parameters['emulate'] in ('none', 'm2.0', 'm2.2', 'g3', 'g4.2'), \
+                        'Unknown solver to emulate: {0}'.format(parameters['emulate'])
                 pysolvers.ergo_set(self.ergo, 'emulate', parameters['emulate'])
 
             for name, value in parameters.items():

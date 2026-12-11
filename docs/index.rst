@@ -57,6 +57,7 @@ Supplementary :mod:`.examples` package
     api/examples/fm
     api/examples/genhard
     api/examples/hitman
+    api/examples/hyper
     api/examples/lbx
     api/examples/lsu
     api/examples/mcsls
