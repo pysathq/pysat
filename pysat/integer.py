@@ -1459,8 +1459,8 @@ class IntegerEngine(BooleanEngine):
 
         assert propagation in ('pb', 'bounds'), f'Unknown propagation mode {propagation}'
 
-        # sets for storing encoded and attached variables
-        self._venc, self._vatt = set(), set()
+        # set for storing encoded variables
+        self._venc = set()
 
         # cache of linear constraints and reified constraints
         self._lcons = []
@@ -1543,13 +1543,10 @@ class IntegerEngine(BooleanEngine):
         # marking the variable as encoded
         self._venc.add(var)
 
-        # encoding process
+        # encoding process; if we are attached, the clauses
+        # also go to the solver (see _add_clause())
         for cl in var.domain_clauses():
             self._add_clause(cl)
-
-        # if we are attached, pass the variable and its clauses to the solver
-        if self._attached:
-            self._vatt.add(var)
 
     def _add_clause(self, clause, selv=None):
         """
@@ -2588,19 +2585,11 @@ class IntegerEngine(BooleanEngine):
         # variables appearing in linear constraints only
         super().setup_observe(solver)
 
-        # next, adding domain clauses for all the known variables
-        # setup_observe() is to be called once but more
-        # variables can be added later through add_var()
+        # next, adding all the clauses collected so far, including the domain
+        # clauses of the known variables; setup_observe() is to be called once
+        # but more variables can be added later through add_var(), in which
+        # case their clauses go to the solver directly (see _add_clause())
         if not self._attached:
-            for var in self._venc:
-                if var in self._vatt:
-                    continue
-
-                for cl in var.domain_clauses():
-                    self.solver.add_clause(cl)
-
-                self._vatt.add(var)
-
             for cl in self.clauses:
                 self.solver.add_clause(cl)
 
