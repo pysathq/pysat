@@ -143,7 +143,19 @@ class BBScan:
         """
 
         self.formula = formula
-        self.focuscl = list(range(len(formula.clauses))) if rotate else []
+
+        # the clauses the oracle gets; for a non-clausal formula these are
+        # the clauses of its clausal representation (formula.clauses holds
+        # only the top-level clauses then)
+        self.clauses = [cl for cl in formula]
+
+        # variables of the formula; fresh variables used by the algorithms
+        # (selectors and activation literals) are numbered above them
+        self.nv = max([getattr(formula, 'nv', 0)] +
+                      [abs(l) for cl in self.clauses for l in cl])
+        self.vpool = IDPool(start_from=self.nv + 1)
+
+        self.focuscl = list(range(len(self.clauses))) if rotate else []
         self.verbose = verbose
         self.oracle  = None
 
@@ -154,7 +166,8 @@ class BBScan:
         self.calls, self.filtered = 0, 0
 
         # this is going to be our workhorse
-        self.oracle = Solver(name=solver, bootstrap_with=formula, use_timer=True)
+        self.oracle = Solver(name=solver, bootstrap_with=self.clauses,
+                             use_timer=True)
 
     def __del__(self):
         """
@@ -230,8 +243,15 @@ class BBScan:
         self.calls += 1
         trivial = []
 
+        # all clauses are traversed when filtering rotatable literals, unless
+        # a call focusing on some literals restricts them below
+        if self.rotate:
+            self.focuscl = list(range(len(self.clauses)))
+
         if self.oracle.solve():
-            self.model = set(self.oracle.get_model())
+            # literals of fresh variables added by earlier calls are not
+            # part of the formula and must not be reported
+            self.model = {l for l in self.oracle.get_model() if abs(l) <= self.nv}
             if focus_on is not None:
                 self.model &= set(focus_on)
 
@@ -239,7 +259,7 @@ class BBScan:
                 # we should be clever about the clauses to traverse
                 if self.rotate:
                     self.focuscl = []
-                    for i, cl in enumerate(self.formula):
+                    for i, cl in enumerate(self.clauses):
                         for l in cl:
                             if l in self.model:
                                 if len(cl) == 1:
@@ -253,7 +273,7 @@ class BBScan:
 
         if isinstance(chunk_size, float):
             assert 0 < chunk_size <= 1, f'Wrong chunk proportion {chunk_size}'
-            chunk_size = max(1, int(min(self.formula.nv, len(self.model)) * chunk_size))
+            chunk_size = max(1, int(min(self.nv, len(self.model)) * chunk_size))
 
         if algorithm == 'enum':
             result = self._compute_enum()
@@ -278,7 +298,7 @@ class BBScan:
         """
 
         # result of this procedure
-        units, clauses = set(), self.formula.clauses
+        units, clauses = set(), self.clauses
 
         # determining unit literals, i.e. the only literals of the model
         # satisfying a clause; traversal stops at a second such literal
@@ -286,7 +306,9 @@ class BBScan:
             unit = None
             for l in clauses[i]:
                 if l in model:
-                    if unit:
+                    # a repeated literal does not make the clause
+                    # satisfied by two different literals
+                    if unit and l != unit:
                         break
                     unit = l
             else:
@@ -307,12 +329,15 @@ class BBScan:
         # initial backbone estimate contains all literals
         bbone = self.model if focus_on is None else focus_on
 
+        # blocking clauses are only active in this call
+        act = self.vpool.id()
+
         while bbone:
             # counting the number of calls
             self.calls += 1
 
             # stop if there are no more models
-            if not self.oracle.solve():
+            if not self.oracle.solve(assumptions=[act]):
                 break
 
             # updating backbone estimate - intersection; checking the
@@ -324,7 +349,10 @@ class BBScan:
                 bbone = self._filter_rotatable(bbone)
 
             # blocking the previously found implicant
-            self.oracle.add_clause([-l for l in bbone])
+            self.oracle.add_clause([-l for l in bbone] + [-act])
+
+        # disabling the blocking clauses for good
+        self.oracle.add_clause([-act])
 
         return list(bbone)
 
@@ -372,15 +400,18 @@ class BBScan:
         # initial estimate
         bbone = self.model if focus_on is None else focus_on
 
+        # D-clauses are only active in this call
+        act = self.vpool.id()
+
         # iterating until we find the backbone or determine there is none
         while bbone:
             self.calls += 1
 
             # first, adding a new D-clause
-            self.oracle.add_clause([-l for l in bbone])
+            self.oracle.add_clause([-l for l in bbone] + [-act])
 
             # testing for unsatisfiability
-            if self.oracle.solve() == False:
+            if self.oracle.solve(assumptions=[act]) == False:
                 break
             else:
                 m = self.oracle.get_model()
@@ -388,6 +419,9 @@ class BBScan:
 
                 if self.rotate:
                     bbone = self._filter_rotatable(bbone)
+
+        # disabling the D-clauses for good
+        self.oracle.add_clause([-act])
 
         return list(bbone)
 
@@ -402,16 +436,13 @@ class BBScan:
         # initial estimate
         bbone, model = [], list(self.model if focus_on is None else focus_on)
 
-        # we are going to use clause selectors
-        vpool = IDPool(start_from=self.formula.nv + 1)
-
         # iterating until we find the backbone or determine there is none
         while model:
             self.calls += 1
 
             # preparing the call
             size = min(chunk_size, len(model))
-            selv = vpool.id()
+            selv = self.vpool.id()
 
             # first, adding a new D-clause for the selected chunk
             self.oracle.add_clause([-model[-i] for i in range(1, size + 1)] + [-selv])
@@ -490,9 +521,6 @@ class BBScan:
 
         # initial estimate
         bbone, model = [], list(self.model if focus_on is None else focus_on)
-
-        # we are going to use clause selectors
-        vpool = IDPool(start_from=self.formula.nv + 1)
 
         # iterating until we find the backbone or determine there is none
         while model:
