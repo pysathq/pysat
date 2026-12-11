@@ -60,10 +60,29 @@ jobs:
           New-ItemProperty -Path $key -Name DumpFolder -PropertyType ExpandString -Value "$env:RUNNER_TEMP\crashdumps" -Force | Out-Null
           New-ItemProperty -Path $key -Name DumpType -PropertyType DWord -Value 1 -Force | Out-Null
           New-ItemProperty -Path $key -Name DumpCount -PropertyType DWord -Value 5 -Force | Out-Null
+          # no dialog to wait on, and reporting switched on
+          $wer = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting'
+          New-ItemProperty -Path $wer -Name DontShowUI -PropertyType DWord -Value 1 -Force | Out-Null
+          New-ItemProperty -Path $wer -Name Disabled -PropertyType DWord -Value 0 -Force | Out-Null
 
       - name: Test with pytest
+        if: runner.os != 'Windows'
         run: |
           pytest -v
+
+      # not under bash: its error mode suppresses the dumps; pytest
+      # inherits the error mode, so it is reset here explicitly
+      - name: Test with pytest (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Add-Type -Namespace Win32 -Name Kernel -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetErrorMode(uint mode);'
+          [Win32.Kernel]::SetErrorMode(0) | Out-Null
+          pytest -v
+          $code = $LASTEXITCODE
+          # give WER time to finish writing the dump
+          if ($code -ne 0) { Start-Sleep -Seconds 15 }
+          exit $code
 
       - name: Upload crash dumps and symbols
         if: failure() && runner.os == 'Windows'
