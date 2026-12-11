@@ -633,9 +633,9 @@ diff -Naur solvers/cadical300/config.hpp solvers/cdc300/config.hpp
  
  #endif
 diff -Naur solvers/cadical300/congruence.cpp solvers/cdc300/congruence.cpp
---- solvers/cadical300/congruence.cpp	2025-12-24 05:25:57
-+++ solvers/cdc300/congruence.cpp	2026-05-15 10:44:05
-@@ -7,7 +7,7 @@
+--- solvers/cadical300/congruence.cpp	2026-12-11 22:59:25
++++ solvers/cdc300/congruence.cpp	2026-12-11 23:07:35
+@@ -7,10 +7,10 @@
  #include <utility>
  #include <vector>
  
@@ -643,8 +643,46 @@ diff -Naur solvers/cadical300/congruence.cpp solvers/cdc300/congruence.cpp
 +namespace CaDiCaL300 {
  
  Closure::Closure (Internal *i)
-     : internal (i), table (128, Hash (nonces))
-@@ -158,7 +158,7 @@
+-    : internal (i), table (128, Hash (nonces))
++    : internal (i), table (128, Hash (nonces), GateEqualTo (nonces))
+ #ifdef LOGGING
+       ,
+       fresh_id (internal->clause_id)
+@@ -150,15 +150,40 @@
+ }
+ 
+ inline size_t Hash::operator() (const Gate *const g) const {
+-  return hash_lits (nonces, g->rhs, g->tag);
++  return g->hashed ? g->hash : hash_lits (nonces, g->rhs, g->tag);
+ }
+ 
++inline bool GateEqualTo::operator() (const Gate *const lhs,
++                                     const Gate *const rhs) const {
++  return hash (lhs) == hash (rhs) && lhs->rhs == rhs->rhs &&
++         lhs->tag == rhs->tag;
++}
++
++std::pair<Closure::GatesTable::iterator, bool>
++Closure::GatesTable::insert (Gate *g) {
++  g->hashed = false;
++  g->hash = hash_function () (g);
++  g->hashed = true;
++  auto res = Base::insert (g);
++  if (!res.second)
++    g->hashed = false;
++  return res;
++}
++
++Closure::GatesTable::iterator
++Closure::GatesTable::erase (const_iterator it) {
++  Gate *g = *it;
++  iterator res = Base::erase (it);
++  g->hashed = false;
++  return res;
++}
++
+ bool gate_contains (Gate *g, int lit) {
+   return find (begin (g->rhs), end (g->rhs), lit) != end (g->rhs);
  }
  /*------------------------------------------------------------------------*/
  struct compact_binary_rank {
@@ -653,7 +691,7 @@ diff -Naur solvers/cadical300/congruence.cpp solvers/cdc300/congruence.cpp
    typedef uint64_t Type;
    compact_binary_rank (Internal *i) : internal (i) {}
    uint64_t operator() (const CompactBinary &a) {
-@@ -168,7 +168,7 @@
+@@ -168,7 +193,7 @@
  };
  
  struct compact_binary_order {
@@ -662,7 +700,7 @@ diff -Naur solvers/cadical300/congruence.cpp solvers/cdc300/congruence.cpp
    compact_binary_order (Internal *i) : internal (i) {}
    bool operator() (const CompactBinary &a, const CompactBinary &b) {
      return compact_binary_rank (internal) (a) <
-@@ -376,7 +376,7 @@
+@@ -376,7 +401,7 @@
  }
  
  struct sort_literals_by_var_rank {
@@ -671,7 +709,7 @@ diff -Naur solvers/cadical300/congruence.cpp solvers/cdc300/congruence.cpp
    sort_literals_by_var_rank (Internal *i) : internal (i) {}
  
    typedef uint64_t Type;
-@@ -384,7 +384,7 @@
+@@ -384,7 +409,7 @@
    Type operator() (const int &a) const { return internal->vlit (a); }
  };
  struct sort_literals_by_var_rank_except {
@@ -680,7 +718,7 @@ diff -Naur solvers/cadical300/congruence.cpp solvers/cdc300/congruence.cpp
    int lhs;
    int except;
    sort_literals_by_var_rank_except (Internal *i, int my_lhs, int except2)
-@@ -405,7 +405,7 @@
+@@ -405,7 +430,7 @@
  };
  
  struct sort_literals_by_var_smaller_except {
@@ -689,7 +727,7 @@ diff -Naur solvers/cadical300/congruence.cpp solvers/cdc300/congruence.cpp
    int lhs;
    int except;
    sort_literals_by_var_smaller_except (Internal *i, int my_lhs, int except2)
-@@ -418,7 +418,7 @@
+@@ -418,7 +443,7 @@
    }
  };
  struct sort_literals_by_var_smaller {
@@ -698,7 +736,7 @@ diff -Naur solvers/cadical300/congruence.cpp solvers/cdc300/congruence.cpp
    sort_literals_by_var_smaller (Internal *i) : internal (i) {}
    bool operator() (const int &a, const int &b) const {
      return sort_literals_by_var_rank (internal) (a) <
-@@ -6126,7 +6126,7 @@
+@@ -6126,7 +6151,7 @@
  #endif
            } else {
              assert (false);
@@ -707,7 +745,7 @@ diff -Naur solvers/cadical300/congruence.cpp solvers/cdc300/congruence.cpp
            }
          }
          Gate *h;
-@@ -7341,7 +7341,7 @@
+@@ -7341,7 +7366,7 @@
    return (c < d);
  }
  struct litpair_rank {
@@ -716,7 +754,7 @@ diff -Naur solvers/cadical300/congruence.cpp solvers/cdc300/congruence.cpp
    litpair_rank (Internal *i) : internal (i) {}
    typedef uint64_t Type;
    Type operator() (const lit_implication &a) const {
-@@ -7352,7 +7352,7 @@
+@@ -7352,7 +7377,7 @@
  };
  
  struct litpair_smaller {
@@ -725,7 +763,7 @@ diff -Naur solvers/cadical300/congruence.cpp solvers/cdc300/congruence.cpp
    litpair_smaller (Internal *i) : internal (i) {}
    bool operator() (const lit_implication &a,
                     const lit_implication &b) const {
-@@ -7363,7 +7363,7 @@
+@@ -7363,7 +7388,7 @@
  };
  
  struct litequivalence_rank {
@@ -734,7 +772,7 @@ diff -Naur solvers/cadical300/congruence.cpp solvers/cdc300/congruence.cpp
    litequivalence_rank (Internal *i) : internal (i) {}
    typedef uint64_t Type;
    Type operator() (const lit_equivalence &a) const {
-@@ -7374,7 +7374,7 @@
+@@ -7374,7 +7399,7 @@
  };
  
  struct litequivalence_smaller {
@@ -743,15 +781,15 @@ diff -Naur solvers/cadical300/congruence.cpp solvers/cdc300/congruence.cpp
    litequivalence_smaller (Internal *i) : internal (i) {}
    bool operator() (const lit_equivalence &a,
                     const lit_equivalence &b) const {
-@@ -7877,4 +7877,4 @@
+@@ -7877,4 +7902,4 @@
    return new_merged != old_merged;
  }
  
 -} // namespace CaDiCaL
 +} // namespace CaDiCaL300
 diff -Naur solvers/cadical300/congruence.hpp solvers/cdc300/congruence.hpp
---- solvers/cadical300/congruence.hpp	2025-12-24 05:25:57
-+++ solvers/cdc300/congruence.hpp	2026-05-15 10:44:04
+--- solvers/cadical300/congruence.hpp	2026-12-11 22:59:25
++++ solvers/cdc300/congruence.hpp	2026-12-11 23:07:35
 @@ -1,5 +1,5 @@
 -#ifndef _congruenc_hpp_INCLUDED
 -#define _congruenc_hpp_INCLUDED
@@ -769,7 +807,62 @@ diff -Naur solvers/cadical300/congruence.hpp solvers/cdc300/congruence.hpp
  
  typedef int64_t LRAT_ID;
  
-@@ -752,6 +752,6 @@
+@@ -272,6 +272,8 @@
+   my_dummy_optional neg_lhs_ids;
+   int8_t degenerated_gate = Special_Gate::NORMAL;
+   vector<int> rhs;
++  size_t hash = 0;     // hash value when inserted into the table
++  bool hashed = false; // whether 'hash' is set (gate in the table)
+ 
+   size_t arity () const { return rhs.size (); }
+ 
+@@ -282,12 +284,6 @@
+ 
+ typedef vector<Gate *> GOccs;
+ 
+-struct GateEqualTo {
+-  bool operator() (const Gate *const lhs, const Gate *const rhs) const {
+-    return lhs->rhs == rhs->rhs && lhs->tag == rhs->tag;
+-  }
+-};
+-
+ struct CompactBinary {
+   Clause *clause;
+   LRAT_ID id;
+@@ -303,6 +299,14 @@
+   inline size_t operator() (const Gate *const g) const;
+ };
+ 
++// compares hash values first, as libstdc++ and libc++ do
++struct GateEqualTo {
++  GateEqualTo (std::array<uint64_t, 16> &ncs) : hash (ncs) {}
++  Hash hash;
++  inline bool operator() (const Gate *const lhs,
++                          const Gate *const rhs) const;
++};
++
+ struct Rewrite {
+   int src, dst;
+   LRAT_ID id1;
+@@ -325,7 +329,16 @@
+   std::vector<std::pair<size_t, size_t>> offsetsize;
+   bool full_watching = false;
+   std::array<uint64_t, 16> nonces;
+-  typedef unordered_set<Gate *, Hash, GateEqualTo> GatesTable;
++  // Gates are rewritten while in the table, and MSVC's 'unordered_set'
++  // recomputes the hash of an element in 'erase', which then fixes up
++  // the wrong bucket and leaves a dangling node behind.  The table thus
++  // keeps the hash a gate had on insertion, as libstdc++ and libc++ do.
++  struct GatesTable : unordered_set<Gate *, Hash, GateEqualTo> {
++    typedef unordered_set<Gate *, Hash, GateEqualTo> Base;
++    using Base::Base;
++    std::pair<iterator, bool> insert (Gate *g);
++    iterator erase (const_iterator it);
++  };
+ 
+   vector<bool> scheduled;
+   vector<signed char> marks;
+@@ -752,6 +765,6 @@
    bool normalize_ite_lits_gate (Gate *rhs);
  };
  
