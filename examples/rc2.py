@@ -1487,6 +1487,7 @@ class RC2Stratified(RC2, object):
 
         self.levl = 0    # initial optimization level
         self.blop = []   # a list of blo levels
+        self._initial_sall_size = len(self.sall)
 
         # BLO strategy
         assert blo and blo in blomap, 'Unknown BLO strategy'
@@ -1508,8 +1509,8 @@ class RC2Stratified(RC2, object):
     def init_wstr(self):
         """
             Compute and initialize optimization levels for BLO and
-            stratification. This method is invoked once, from the
-            constructor of an object of :class:`RC2Stratified`. Given
+            stratification. It is called from the constructor and refreshed
+            before the first solve after incremental soft additions. Given
             the weights of the soft clauses, the method divides the
             MaxSAT problem into several optimization levels.
         """
@@ -1547,6 +1548,13 @@ class RC2Stratified(RC2, object):
         if self.done == 0 and self.levl != None:
             # it is a fresh start of the solver
             # i.e. no optimization level is finished yet
+
+            # add_clause records each non-zero soft addition in sall, including
+            # repeated unit clauses whose selector already exists
+            if len(self.sall) > self._initial_sall_size:
+                self.init_wstr()
+                self.ubnd = sum(self.owgt.values())
+                self.sels = []
 
             # first attempt to get an optimization level
             self.next_level()

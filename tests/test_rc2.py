@@ -178,6 +178,52 @@ def test_rc2_add_clause_incrementally():
     rc2.delete()
 
 
+@pytest.mark.parametrize('prefix', [0, 3])
+@pytest.mark.parametrize('blo', ['basic', 'div', 'cluster', 'full'])
+@pytest.mark.parametrize('nohard', [False, True])
+def test_rc2_stratified_incremental_soft_clauses(prefix, blo, nohard):
+    hard = [[-1, -2], [-2, 3]]
+    soft = [([1], 1), ([1], 4), ([2], 6), ([1], 4), ([-3, 4], 3)]
+    formula = make_wcnf(hard if prefix else [], soft[:prefix])
+    best = brute_force(hard, soft, 4)
+
+    with RC2Stratified(formula, blo=blo, nohard=nohard) as rc2:
+        if not prefix:
+            for clause in hard:
+                rc2.add_clause(clause)
+        for clause, weight in soft[prefix:]:
+            rc2.add_clause(clause, weight=weight)
+
+        model = rc2.compute()
+        assert rc2.cost == best
+        assert model_cost(hard, soft, model) == best
+
+
+@pytest.mark.parametrize('blo', ['basic', 'div', 'cluster', 'full'])
+def test_rc2_stratified_add_after_compute(blo):
+    hard = [[-1, -2]]
+    soft = [([1], 1), ([2], 2)]
+
+    with RC2Stratified(make_wcnf(hard, soft), blo=blo, nohard=True) as rc2:
+        for addition in (None, ([1], 4), ([-2], 3)):
+            if addition is not None:
+                clause, weight = addition
+                rc2.add_clause(clause, weight=weight)
+                soft.append(addition)
+
+            model = rc2.compute()
+            best = brute_force(hard, soft, 2)
+            assert rc2.cost == best
+            assert model_cost(hard, soft, model) == best
+
+        hard.append([-1])
+        rc2.add_clause([-1])
+        model = rc2.compute()
+        best = brute_force(hard, soft, 2)
+        assert rc2.cost == best
+        assert model_cost(hard, soft, model) == best
+
+
 def test_rc2_delete_is_safe_to_repeat():
     rc2 = RC2(make_wcnf([[1, 2]], [([-1], 1)]))
     assert rc2.compute() is not None
