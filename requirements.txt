@@ -1,3 +1,3 @@
 py-aiger-cnf>=2.0.0
-pindakaas>=0.6.1
+pindakaas>=0.7.0
 six
