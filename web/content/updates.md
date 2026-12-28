@@ -10,6 +10,25 @@ then to keep it up-to-date is good idea.
 
 <!-- # Changelog and more -->
 
+## 28.12.2026 (*1.9.dev28*)
+
+-   Fixed a few bugs (lost propagation) in `BooleanEngine`, `IntegerEngine`,
+    and `BoundsEngine`.
+-   Fixed `get_core()` after solving with non-list assumptions in CaDiCaL
+    and Lingeling (thanks to [arnab-007](https://github.com/arnab-007)).
+-   Fixed repeated calls and non-clausal input in BBScan (thanks to
+    [arnab-007](https://github.com/arnab-007)).
+-   Fixed Primer on CNF input: auxiliary variables of the negation were
+    treated as formula variables (slow and wrong on unsatisfiable input).
+-   Fixed an intermittent crash of CaDiCaL 3.0.0 on Windows (congruence
+    closure rewrote gates in its hash table, which MSVC does not support).
+-   Added Hyper, an implicit hitting set based propositional abduction
+    solver (see `hyper.py`).
+-   Fixed RC2Stratified when soft clauses are added before the first call to
+    `compute()` (thanks to [yqia03](https://github.com/yqia03)).
+-   Support of Pindakaas 0.7, which is now the minimum version required
+    (thanks to [prassu017](https://github.com/prassu017)).
+
 ## 10.12.2026 (*1.9.dev27*)
 
 -   Support of free-threaded Python builds (thanks to
