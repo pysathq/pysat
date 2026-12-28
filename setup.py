@@ -79,8 +79,8 @@ if platform.system() == 'Windows':
 
 # example and allies scripts to install as standalone executables
 #==============================================================================
-example_scripts = ['bbscan', 'bica', 'fm', 'genhard', 'lbx', 'lsu', 'mcsls',
-                   'models', 'musx', 'optux', 'primer', 'rc2']
+example_scripts = ['bbscan', 'bica', 'fm', 'genhard', 'hyper', 'lbx', 'lsu',
+                   'mcsls', 'models', 'musx', 'optux', 'primer', 'rc2']
 allies_scripts = ['approxmc', 'unigen']
 
 
@@ -208,8 +208,8 @@ setup(name='python-sat',
         'aiger': ['py-aiger-cnf>=2.0.0'],
         'approxmc': ['pyapproxmc>=4.1.8'],
         'cryptosat': ['pycryptosat>=5.11.18'],
-        'pb': ['pindakaas>=0.6.1'],
-        'pblib': ['pindakaas>=0.6.1'],  # deprecated alias of 'pb'
+        'pb': ['pindakaas>=0.7.0'],
+        'pblib': ['pindakaas>=0.7.0'],  # deprecated alias of 'pb'
         'unigen': ['pyunigen>=4.1.20']
     }
 )

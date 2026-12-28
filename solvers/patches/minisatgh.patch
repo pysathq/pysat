@@ -244,7 +244,7 @@ diff -Naur solvers/minisatgh/core/Solver.cc solvers/mgh/core/Solver.cc
  |  Description:
  |    Specialized analysis procedure to express the final conflict in terms of assumptions.
  |    Calculates the (possibly empty) set of assumptions that led to the assignment of 'p', and
-@@ -485,21 +486,71 @@
+@@ -485,21 +486,74 @@
  
  void Solver::uncheckedEnqueue(Lit p, CRef from)
  {
@@ -263,6 +263,9 @@ diff -Naur solvers/minisatgh/core/Solver.cc solvers/mgh/core/Solver.cc
  
 +    if (!ok)
 +        return false;
++
++    // propagate from level 0, dropping a trail kept by a warm start
++    cancelUntil(0);
 +
 +    bool    st = true;
 +    int  level = decisionLevel();
@@ -319,7 +322,7 @@ diff -Naur solvers/minisatgh/core/Solver.cc solvers/mgh/core/Solver.cc
  |    Post-conditions:
  |      * the propagation queue is empty, even if there was a conflict.
  |________________________________________________________________________________________________@*/
-@@ -517,7 +568,7 @@
+@@ -517,7 +571,7 @@
          for (i = j = (Watcher*)ws, end = i + ws.size();  i != end;){
              // Try to avoid inspecting the clause:
              Lit blocker = i->blocker;
@@ -328,7 +331,7 @@ diff -Naur solvers/minisatgh/core/Solver.cc solvers/mgh/core/Solver.cc
                  *j++ = *i++; continue; }
  
              // Make sure the false literal is data[1]:
-@@ -532,19 +583,19 @@
+@@ -532,19 +586,19 @@
              // If 0th watch is true, then clause is already satisfied.
              Lit     first = c[0];
              Watcher w     = Watcher(cr, first);
@@ -351,7 +354,7 @@ diff -Naur solvers/minisatgh/core/Solver.cc solvers/mgh/core/Solver.cc
                  confl = cr;
                  qhead = trail.size();
                  // Copy the remaining watches:
-@@ -567,16 +618,16 @@
+@@ -567,16 +621,16 @@
  /*_________________________________________________________________________________________________
  |
  |  reduceDB : ()  ->  [void]
@@ -372,7 +375,7 @@ diff -Naur solvers/minisatgh/core/Solver.cc solvers/mgh/core/Solver.cc
  };
  void Solver::reduceDB()
  {
-@@ -607,9 +658,9 @@
+@@ -607,9 +661,9 @@
              removeClause(cs[i]);
          else{
              // Trim clause:
@@ -384,7 +387,7 @@ diff -Naur solvers/minisatgh/core/Solver.cc solvers/mgh/core/Solver.cc
                      c[k--] = c[c.size()-1];
                      c.pop();
                  }
-@@ -624,7 +675,7 @@
+@@ -624,7 +678,7 @@
  {
      vec<Var> vs;
      for (Var v = 0; v < nVars(); v++)
@@ -393,7 +396,7 @@ diff -Naur solvers/minisatgh/core/Solver.cc solvers/mgh/core/Solver.cc
              vs.push(v);
      order_heap.build(vs);
  }
-@@ -633,7 +684,7 @@
+@@ -633,7 +687,7 @@
  /*_________________________________________________________________________________________________
  |
  |  simplify : [void]  ->  [bool]
@@ -402,7 +405,7 @@ diff -Naur solvers/minisatgh/core/Solver.cc solvers/mgh/core/Solver.cc
  |  Description:
  |    Simplify the clause database according to the current top-level assigment. Currently, the only
  |    thing done here is the removal of satisfied clauses, but more things can be put here.
-@@ -689,11 +740,11 @@
+@@ -689,11 +743,11 @@
  /*_________________________________________________________________________________________________
  |
  |  search : (nof_conflicts : int) (params : const SearchParams&)  ->  [lbool]
@@ -417,7 +420,7 @@ diff -Naur solvers/minisatgh/core/Solver.cc solvers/mgh/core/Solver.cc
  |  Output:
  |    'l_True' if a partial assigment that is consistent with respect to the clauseset is found. If
  |    all variables are decision variables, this means that the clause set is satisfiable. 'l_False'
-@@ -712,7 +763,7 @@
+@@ -712,7 +766,7 @@
          if (confl != CRef_Undef){
              // CONFLICT
              conflicts++; conflictC++;
@@ -426,7 +429,7 @@ diff -Naur solvers/minisatgh/core/Solver.cc solvers/mgh/core/Solver.cc
  
              learnt_clause.clear();
              analyze(confl, learnt_clause, backtrack_level);
-@@ -737,9 +788,9 @@
+@@ -737,9 +791,9 @@
                  max_learnts             *= learntsize_inc;
  
                  if (verbosity >= 1)
@@ -439,7 +442,7 @@ diff -Naur solvers/minisatgh/core/Solver.cc solvers/mgh/core/Solver.cc
                             (int)max_learnts, nLearnts(), (double)learnts_literals/nLearnts(), progressEstimate()*100);
              }
  
-@@ -749,11 +800,11 @@
+@@ -749,11 +803,11 @@
                  // Reached bound on number of conflicts:
                  progress_estimate = progressEstimate();
                  cancelUntil(0);
@@ -453,7 +456,7 @@ diff -Naur solvers/minisatgh/core/Solver.cc solvers/mgh/core/Solver.cc
  
              if (learnts.size()-nAssigns() >= max_learnts)
                  // Reduce the set of learnt clauses:
-@@ -763,12 +814,12 @@
+@@ -763,12 +817,12 @@
              while (decisionLevel() < assumptions.size()){
                  // Perform user provided assumption:
                  Lit p = assumptions[decisionLevel()];
@@ -469,7 +472,7 @@ diff -Naur solvers/minisatgh/core/Solver.cc solvers/mgh/core/Solver.cc
                  }else{
                      next = p;
                      break;
-@@ -782,7 +833,7 @@
+@@ -782,7 +836,7 @@
  
                  if (next == lit_Undef)
                      // Model found:
@@ -478,7 +481,7 @@ diff -Naur solvers/minisatgh/core/Solver.cc solvers/mgh/core/Solver.cc
              }
  
              // Increase decision level and enqueue 'next'
-@@ -840,7 +891,7 @@
+@@ -840,7 +894,7 @@
  {
      model.clear();
      conflict.clear();
@@ -487,7 +490,7 @@ diff -Naur solvers/minisatgh/core/Solver.cc solvers/mgh/core/Solver.cc
  
      solves++;
  
-@@ -850,7 +901,7 @@
+@@ -850,7 +904,7 @@
  
      learntsize_adjust_confl   = learntsize_adjust_start_confl;
      learntsize_adjust_cnt     = (int)learntsize_adjust_confl;
@@ -496,7 +499,7 @@ diff -Naur solvers/minisatgh/core/Solver.cc solvers/mgh/core/Solver.cc
  
      if (verbosity >= 1){
          printf("============================[ Search Statistics ]==============================\n");
-@@ -861,7 +912,7 @@
+@@ -861,7 +915,7 @@
  
      // Search:
      int curr_restarts = 0;
@@ -505,7 +508,7 @@ diff -Naur solvers/minisatgh/core/Solver.cc solvers/mgh/core/Solver.cc
          double rest_base = luby_restart ? luby(restart_inc, curr_restarts) : pow(restart_inc, curr_restarts);
          status = search(rest_base * restart_first);
          if (!withinBudget()) break;
-@@ -872,28 +923,142 @@
+@@ -872,28 +926,142 @@
          printf("===============================================================================\n");
  
  
@@ -653,7 +656,7 @@ diff -Naur solvers/minisatgh/core/Solver.cc solvers/mgh/core/Solver.cc
              uncheckedEnqueue(a);
      }
  
-@@ -905,14 +1070,14 @@
+@@ -905,14 +1073,14 @@
              out.push(trail[j]);
      }else
          ret = false;
@@ -670,7 +673,7 @@ diff -Naur solvers/minisatgh/core/Solver.cc solvers/mgh/core/Solver.cc
  // FIXME: this needs to be rewritten completely.
  
  static Var mapVar(Var x, vec<Var>& map, Var& max)
-@@ -930,7 +1095,7 @@
+@@ -930,7 +1098,7 @@
      if (satisfied(c)) return;
  
      for (int i = 0; i < c.size(); i++)
@@ -679,7 +682,7 @@ diff -Naur solvers/minisatgh/core/Solver.cc solvers/mgh/core/Solver.cc
              fprintf(f, "%s%d ", sign(c[i]) ? "-" : "", mapVar(var(c[i]), map, max)+1);
      fprintf(f, "0\n");
  }
-@@ -961,12 +1126,12 @@
+@@ -961,12 +1129,12 @@
      for (int i = 0; i < clauses.size(); i++)
          if (!satisfied(ca[clauses[i]]))
              cnt++;
@@ -694,7 +697,7 @@ diff -Naur solvers/minisatgh/core/Solver.cc solvers/mgh/core/Solver.cc
                      mapVar(var(c[j]), map, max);
          }
  
-@@ -976,7 +1141,7 @@
+@@ -976,7 +1144,7 @@
      fprintf(f, "p cnf %d %d\n", max, cnt);
  
      for (int i = 0; i < assumps.size(); i++){
@@ -703,7 +706,7 @@ diff -Naur solvers/minisatgh/core/Solver.cc solvers/mgh/core/Solver.cc
          fprintf(f, "%s%d 0\n", sign(assumps[i]) ? "-" : "", mapVar(var(assumps[i]), map, max)+1);
      }
  
-@@ -992,11 +1157,11 @@
+@@ -992,11 +1160,11 @@
  {
      double cpu_time = cpuTime();
      double mem_used = memUsedPeak();
@@ -720,7 +723,7 @@ diff -Naur solvers/minisatgh/core/Solver.cc solvers/mgh/core/Solver.cc
      if (mem_used != 0) printf("Memory used           : %.2f MB\n", mem_used);
      printf("CPU time              : %g s\n", cpu_time);
  }
-@@ -1056,11 +1221,11 @@
+@@ -1056,11 +1224,11 @@
  {
      // Initialize the next region to a size corresponding to the estimated utilization degree. This
      // is not precise but should avoid some unnecessary reallocations for the new region:

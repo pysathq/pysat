@@ -312,6 +312,10 @@ class Primer:
             representation of both the original formula and its negation,
         """
 
+        # the atoms of the formula are collected first, as clausifying the
+        # negation of a CNF formula below increases its number of variables
+        atoms = list(self.form.atoms())
+
         # creating the negated formula
         if self.fneg is None:
             self.fneg = Neg(self.form)
@@ -329,7 +333,7 @@ class Primer:
 
         # initialising hitman, with all the dual-rail literals
         self.dpool = IDPool()
-        for a in self.form.atoms():
+        for a in atoms:
             if type(a) is int:
                 self.lits.append(+a)
                 self.lits.append(-a)

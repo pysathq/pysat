@@ -60,3 +60,21 @@ def test_pbenc_conditional():
 
     assert cnf.clauses == []
 
+
+@pytest.mark.parametrize('encoding', [0, 1, 2, 3, 4, 5, 7, 8, 9])
+@pytest.mark.parametrize('conds', [[], [4], [-4], [4, -5]])
+@pytest.mark.parametrize('method', ['atmost', 'atleast', 'equals'])
+def test_pbenc_all_encodings(encoding, conds, method):
+    from pysat.pb import PBEnc
+    cmp = {'atmost': int.__le__, 'atleast': int.__ge__, 'equals': int.__eq__}[method]
+    weights = [2, 1, 1]
+
+    cnf = getattr(PBEnc, method)(lits=[1, 2, 3], weights=weights, bound=2,
+                                 top_id=5, encoding=encoding, conditionals=conds)
+
+    with Solver(bootstrap_with=cnf.clauses) as solver:
+        for vals in itertools.product([False, True], repeat=5):
+            assumps = [v if val else -v for v, val in enumerate(vals, 1)]
+            active = all(c in assumps for c in conds)
+            holds = cmp(sum(w for w, val in zip(weights, vals) if val), 2)
+            assert solver.solve(assumptions=assumps) == (holds or not active)

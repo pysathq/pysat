@@ -1992,6 +1992,8 @@ class Cadical103(_SolverBackend):
         """
 
         if self.cadical:
+            assumptions = list(assumptions)
+
             if self.use_timer:
                 start_time = process_time()
 
@@ -2012,6 +2014,8 @@ class Cadical103(_SolverBackend):
         """
 
         if self.cadical:
+            assumptions = list(assumptions)
+
             if self.use_timer:
                  start_time = process_time()
 
@@ -2327,6 +2331,8 @@ class Cadical153(_SolverBackend):
         """
 
         if self.cadical:
+            assumptions = list(assumptions)
+
             if self.use_timer:
                 start_time = process_time()
 
@@ -2347,6 +2353,8 @@ class Cadical153(_SolverBackend):
         """
 
         if self.cadical:
+            assumptions = list(assumptions)
+
             if self.use_timer:
                  start_time = process_time()
 
@@ -2746,6 +2754,8 @@ class Cadical195(_SolverBackend):
         """
 
         if self.cadical:
+            assumptions = list(assumptions)
+
             if self.use_timer:
                 start_time = process_time()
 
@@ -2766,6 +2776,8 @@ class Cadical195(_SolverBackend):
         """
 
         if self.cadical:
+            assumptions = list(assumptions)
+
             if self.use_timer:
                  start_time = process_time()
 
@@ -3313,6 +3325,8 @@ class Cadical300(_SolverBackend):
         """
 
         if self.cadical:
+            assumptions = list(assumptions)
+
             self.sync_vars()
 
             if self.use_timer:
@@ -3337,6 +3351,8 @@ class Cadical300(_SolverBackend):
         """
 
         if self.cadical:
+            assumptions = list(assumptions)
+
             self.sync_vars()
 
             if self.use_timer:
@@ -3774,6 +3790,12 @@ class Ergo(_SolverBackend):
             self.ergo = pysolvers.ergo_new()
             self.pengine = None
 
+            # the default includes emulating Glucose 4.2.1 with chronological
+            # backtracking and LBD computation discounting assumption levels
+            pysolvers.ergo_set(self.ergo, 'emulate', 'g4.2')
+            pysolvers.ergo_set(self.ergo, 'chrono', True)
+            pysolvers.ergo_set(self.ergo, 'lbd-assump', 0)
+
             if with_proof:
                 self.prfile = tempfile.TemporaryFile()
                 self.prfp = pysolvers.ergo_tracepr(self.ergo, self.prfile)
@@ -3996,7 +4018,10 @@ class Ergo(_SolverBackend):
             of the new solver object; otherwise, an exception may be
             thrown. Also note that ``emulate``, if present, is always
             applied first, so any other parameter given in the same call
-            overrides the emulated preset.
+            overrides the emulated preset. A new solver emulates Glucose 4.2.1
+            (``g4.2``) by default, with ``chrono`` on and ``lbd-assump`` set
+            to ``0``; changing ``emulate`` does not affect the other two. All
+            of these can be changed by manually calling :meth:`.configure`.
 
             .. note::
 
@@ -4008,8 +4033,12 @@ class Ergo(_SolverBackend):
             The list of available options:
 
                 * ``emulate``: emulate another solver's tuning -- one of
-                  ``m2.0``, ``m2.2``, ``g3``, ``g4.2`` (MiniSat 2.0/2.2,
-                  Glucose 3, Glucose 4.2)
+                ``none``, ``m2.0``, ``m2.2``, ``g3``, ``g4.1``, ``g4.2`` (no
+                emulation, MiniSat 2.0/2.2, Glucose 3, Glucose 4.1, Glucose
+                4.2.1; both Glucose 4 presets as if run with ``-no-adapt``);
+                the dot is optional, e.g. ``g42`` is the same as ``g4.2``;
+                each of them first restores Ergo's defaults of the parameters
+                any preset sets (default = ``g4.2``)
 
                 * ``cla-decay``: clause activity decay factor, in ``(0, 1]``
 
@@ -4038,8 +4067,15 @@ class Ergo(_SolverBackend):
                 * ``keep-bin``: try to keep binary clauses when cleaning
                   learnt clauses (bool)
 
-                * ``lcm``: vivify learnt clauses at each return to decision
-                  level 0 (bool)
+                * ``lcm``: minimise learnt clauses after each clause
+                  database reduction, as Glucose 4.2.1 does (bool)
+
+                * ``keep-active``: keep the 10% most active learnt clauses
+                  at each clause database reduction, as Glucose 4.2.1 does
+                  (bool)
+
+                * ``force-unsat``: after a restart, decide variables as in
+                  their last conflict, as Glucose 4.x does (bool)
 
                 * ``reducedb-policy``: clause database reduction strategy
                   -- one of ``standard``, ``aggressive``
@@ -4049,6 +4085,13 @@ class Ergo(_SolverBackend):
 
                 * ``glucose-bump``: turn on Glucose-like variable bumping
                   (bool)
+
+                * ``lbd-assump``: how the decision levels of the current
+                  assumptions count in LBD -- ``0`` (the ``m`` levels count
+                  as ``1 + ceil(log2 m)``, the default) or ``1`` (as usual)
+
+                * ``chrono``: backtrack chronologically where backjumping
+                  would redo too much propagation (bool, default = ``True``)
 
                 * ``adapt-at``: conflict count at which to (once) evaluate
                   switching solver strategies (int), or ``never``
@@ -4060,7 +4103,14 @@ class Ergo(_SolverBackend):
         if self.ergo:
             # a preset, so it has to be applied before anything overriding it
             if 'emulate' in parameters:
-                pysolvers.ergo_set(self.ergo, 'emulate', parameters['emulate'])
+                # the dot is optional, e.g. 'g42' is the same as 'g4.2'
+                presets = {name.replace('.', ''): name for name in
+                           ('none', 'm2.0', 'm2.2', 'g3', 'g4.1', 'g4.2')}
+                emulate = presets.get(str(parameters['emulate']).replace('.', ''))
+
+                assert emulate, \
+                        'Unknown solver to emulate: {0}'.format(parameters['emulate'])
+                pysolvers.ergo_set(self.ergo, 'emulate', emulate)
 
             for name, value in parameters.items():
                 if name != 'emulate':
@@ -6260,6 +6310,8 @@ class Lingeling(_SolverBackend):
         """
 
         if self.lingeling:
+            assumptions = list(assumptions)
+
             if self.use_timer:
                  start_time = process_time()
 

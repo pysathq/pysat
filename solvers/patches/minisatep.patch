@@ -171,7 +171,7 @@ diff -Naur solvers/minisatep/core/Solver.cc solvers/mep/core/Solver.cc
      else if (rnd_pol)
          return mkLit(next, drand(random_seed) < 0.5);
      else
-@@ -519,13 +521,93 @@
+@@ -519,13 +521,96 @@
  
  void Solver::uncheckedEnqueue(Lit p, CRef from)
  {
@@ -190,6 +190,9 @@ diff -Naur solvers/minisatep/core/Solver.cc solvers/mep/core/Solver.cc
  
 +    if (!ok)
 +        return false;
++
++    // propagate from level 0, dropping a trail kept by a warm start
++    cancelUntil(0);
 +
 +    bool    st = true;
 +    int  level = decisionLevel();
@@ -266,7 +269,7 @@ diff -Naur solvers/minisatep/core/Solver.cc solvers/mep/core/Solver.cc
  /*_________________________________________________________________________________________________
  |
  |  propagate : [void]  ->  [Clause*]
-@@ -551,7 +633,7 @@
+@@ -551,7 +636,7 @@
          for (i = j = (Watcher*)ws, end = i + ws.size();  i != end;){
              // Try to avoid inspecting the clause:
              Lit blocker = i->blocker;
@@ -275,7 +278,7 @@ diff -Naur solvers/minisatep/core/Solver.cc solvers/mep/core/Solver.cc
                  *j++ = *i++; continue; }
  
              // Make sure the false literal is data[1]:
-@@ -566,19 +648,19 @@
+@@ -566,19 +651,19 @@
              // If 0th watch is true, then clause is already satisfied.
              Lit     first = c[0];
              Watcher w     = Watcher(cr, first);
@@ -298,7 +301,7 @@ diff -Naur solvers/minisatep/core/Solver.cc solvers/mep/core/Solver.cc
                  confl = cr;
                  qhead = trail.size();
                  // Copy the remaining watches:
-@@ -646,9 +728,9 @@
+@@ -646,9 +731,9 @@
              }
  
              // Trim clause:
@@ -310,7 +313,7 @@ diff -Naur solvers/minisatep/core/Solver.cc solvers/mep/core/Solver.cc
                      c[k--] = c[c.size()-1];
                      c.pop();
                  }
-@@ -672,7 +754,7 @@
+@@ -672,7 +757,7 @@
  {
      vec<Var> vs;
      for (Var v = 0; v < nVars(); v++)
@@ -319,7 +322,7 @@ diff -Naur solvers/minisatep/core/Solver.cc solvers/mep/core/Solver.cc
              vs.push(v);
      order_heap.build(vs);
  }
-@@ -762,7 +844,7 @@
+@@ -762,7 +847,7 @@
          if (confl != CRef_Undef){
              // CONFLICT
              conflicts++; conflictC++;
@@ -328,7 +331,7 @@ diff -Naur solvers/minisatep/core/Solver.cc solvers/mep/core/Solver.cc
  
              learnt_clause.clear();
              analyze(confl, learnt_clause, backtrack_level);
-@@ -805,11 +887,11 @@
+@@ -805,11 +890,11 @@
                  // Reached bound on number of conflicts:
                  progress_estimate = progressEstimate();
                  cancelUntil(0);
@@ -342,7 +345,7 @@ diff -Naur solvers/minisatep/core/Solver.cc solvers/mep/core/Solver.cc
  
              if (learnts.size()-nAssigns() >= max_learnts)
                  // Reduce the set of learnt clauses:
-@@ -819,12 +901,12 @@
+@@ -819,12 +904,12 @@
              while (decisionLevel() < assumptions.size()){
                  // Perform user provided assumption:
                  Lit p = assumptions[decisionLevel()];
@@ -358,7 +361,7 @@ diff -Naur solvers/minisatep/core/Solver.cc solvers/mep/core/Solver.cc
                  }else{
                      next = p;
                      break;
-@@ -840,9 +922,12 @@
+@@ -840,9 +925,12 @@
                  if (notify_assignment_index < trail.size()) {
                      std::vector<int> new_assignments; new_assignments.reserve(trail.size() - notify_assignment_index);
                      while(notify_assignment_index < trail.size()) {
@@ -373,7 +376,7 @@ diff -Naur solvers/minisatep/core/Solver.cc solvers/mep/core/Solver.cc
                  }
  
                  // request external units 
-@@ -850,10 +935,13 @@
+@@ -850,10 +938,13 @@
                      int lit = external_propagator->cb_propagate();
                      if (lit == 0) { break; }
                      Lit l = intToLit(lit);
@@ -390,7 +393,7 @@ diff -Naur solvers/minisatep/core/Solver.cc solvers/mep/core/Solver.cc
                      goto propagate;
                  }
  
-@@ -868,7 +956,7 @@
+@@ -868,7 +959,7 @@
                      bool prop = false;
                      bool unsat = add_clause_solving(add_tmp, is_forgettable, confl, prop);
                      if (unsat) {
@@ -399,7 +402,7 @@ diff -Naur solvers/minisatep/core/Solver.cc solvers/mep/core/Solver.cc
                      }
                      if (prop) {
                          goto propagate;
-@@ -890,7 +978,7 @@
+@@ -890,7 +981,7 @@
                      }
  
                      // Model found:
@@ -408,7 +411,7 @@ diff -Naur solvers/minisatep/core/Solver.cc solvers/mep/core/Solver.cc
                  }
              }
  
-@@ -949,7 +1037,7 @@
+@@ -949,7 +1040,7 @@
  {
      model.clear();
      conflict.clear();
@@ -417,7 +420,7 @@ diff -Naur solvers/minisatep/core/Solver.cc solvers/mep/core/Solver.cc
  
      solves++;
  
-@@ -959,7 +1047,7 @@
+@@ -959,7 +1050,7 @@
  
      learntsize_adjust_confl   = learntsize_adjust_start_confl;
      learntsize_adjust_cnt     = (int)learntsize_adjust_confl;
@@ -426,7 +429,7 @@ diff -Naur solvers/minisatep/core/Solver.cc solvers/mep/core/Solver.cc
  
      if (verbosity >= 1){
          printf("============================[ Search Statistics ]==============================\n");
-@@ -970,7 +1058,7 @@
+@@ -970,7 +1061,7 @@
  
      // Search:
      int curr_restarts = 0;
@@ -435,7 +438,7 @@ diff -Naur solvers/minisatep/core/Solver.cc solvers/mep/core/Solver.cc
          double rest_base = luby_restart ? luby(restart_inc, curr_restarts) : pow(restart_inc, curr_restarts);
          status = search(rest_base * restart_first);
          if (!withinBudget()) break;
-@@ -981,18 +1069,132 @@
+@@ -981,18 +1072,132 @@
          printf("===============================================================================\n");
  
  
@@ -571,7 +574,7 @@ diff -Naur solvers/minisatep/core/Solver.cc solvers/mep/core/Solver.cc
  // Writing CNF to DIMACS:
  // 
  // FIXME: this needs to be rewritten completely.
-@@ -1012,7 +1214,7 @@
+@@ -1012,7 +1217,7 @@
      if (satisfied(c)) return;
  
      for (int i = 0; i < c.size(); i++)
@@ -580,7 +583,7 @@ diff -Naur solvers/minisatep/core/Solver.cc solvers/mep/core/Solver.cc
              fprintf(f, "%s%d ", sign(c[i]) ? "-" : "", mapVar(var(c[i]), map, max)+1);
      fprintf(f, "0\n");
  }
-@@ -1048,7 +1250,7 @@
+@@ -1048,7 +1253,7 @@
          if (!satisfied(ca[clauses[i]])){
              Clause& c = ca[clauses[i]];
              for (int j = 0; j < c.size(); j++)
@@ -589,7 +592,7 @@ diff -Naur solvers/minisatep/core/Solver.cc solvers/mep/core/Solver.cc
                      mapVar(var(c[j]), map, max);
          }
  
-@@ -1058,7 +1260,7 @@
+@@ -1058,7 +1263,7 @@
      fprintf(f, "p cnf %d %d\n", max, cnt);
  
      for (int i = 0; i < assumps.size(); i++){
@@ -598,7 +601,7 @@ diff -Naur solvers/minisatep/core/Solver.cc solvers/mep/core/Solver.cc
          fprintf(f, "%s%d 0\n", sign(assumps[i]) ? "-" : "", mapVar(var(assumps[i]), map, max)+1);
      }
  
-@@ -1074,11 +1276,11 @@
+@@ -1074,11 +1279,11 @@
  {
      double cpu_time = cpuTime();
      double mem_used = memUsedPeak();
@@ -615,7 +618,7 @@ diff -Naur solvers/minisatep/core/Solver.cc solvers/mep/core/Solver.cc
      if (mem_used != 0) printf("Memory used           : %.2f MB\n", mem_used);
      printf("CPU time              : %g s\n", cpu_time);
  }
-@@ -1151,17 +1353,18 @@
+@@ -1151,17 +1356,18 @@
  /*===== IPASIR-UP BEGIN ==================================================*/
  
  std::vector<int> Solver::getCurrentModel() {
@@ -639,7 +642,7 @@ diff -Naur solvers/minisatep/core/Solver.cc solvers/mep/core/Solver.cc
                                                               : (INT_MIN + level(lit));
  }
  
-@@ -1206,7 +1409,7 @@
+@@ -1206,7 +1412,7 @@
  
      // remove 0-false literals
      for (i = ps.size() - 1; i >= 0; --i) {
@@ -648,7 +651,7 @@ diff -Naur solvers/minisatep/core/Solver.cc solvers/mep/core/Solver.cc
              break;
          }
      }
-@@ -1218,7 +1421,7 @@
+@@ -1218,7 +1424,7 @@
      }
  
      // contains 0-true literals
@@ -657,7 +660,7 @@ diff -Naur solvers/minisatep/core/Solver.cc solvers/mep/core/Solver.cc
          return false;
      }
  
-@@ -1243,8 +1446,8 @@
+@@ -1243,8 +1449,8 @@
      attachClause(cr);
  
      Lit a = ps[0], b = ps[1];
@@ -668,7 +671,7 @@ diff -Naur solvers/minisatep/core/Solver.cc solvers/mep/core/Solver.cc
          if (level(a) == level(b)) {
              assert(a < b);
              cancelUntil(level(a));
-@@ -1257,28 +1460,28 @@
+@@ -1257,28 +1463,28 @@
              propagate = true;
              return false;
          }
@@ -704,7 +707,7 @@ diff -Naur solvers/minisatep/core/Solver.cc solvers/mep/core/Solver.cc
              assert(level(a) < level(b) || (level(a) == level(b) && a < b));
          }
      }
-@@ -1319,7 +1522,7 @@
+@@ -1319,7 +1525,7 @@
  
      // remove 0-false literals
      for (i = ps.size() - 1; i >= 0; --i) {
@@ -713,7 +716,7 @@ diff -Naur solvers/minisatep/core/Solver.cc solvers/mep/core/Solver.cc
              break;
          }
      }
-@@ -1343,14 +1546,14 @@
+@@ -1343,14 +1549,14 @@
          assert(false);  // can't do it yet
          Lit a = ps[0];
          assert(a == unit);
@@ -731,7 +734,7 @@ diff -Naur solvers/minisatep/core/Solver.cc solvers/mep/core/Solver.cc
      assert(level(a) >= level(b));  // level(a) > level(b) is possible
  
      CRef cr = ca.alloc(ps, true);  // lazily added clauses are always forgettable
-@@ -1365,20 +1568,46 @@
+@@ -1365,20 +1571,46 @@
      notify_assignment_index = 0;
      notify_backtrack = false;
  

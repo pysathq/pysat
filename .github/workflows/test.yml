@@ -10,6 +10,11 @@ jobs:
     defaults:
       run:
         shell: bash
+    env:
+      # no randomness in the tests: the hash seed is a constant too
+      PYTHONHASHSEED: '0'
+      # keep the output up to the point of a crash
+      PYTHONUNBUFFERED: '1'
     strategy:
       fail-fast: false
       matrix:
@@ -36,9 +41,56 @@ jobs:
           if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
           pip install pytest setuptools wheel
       - name: Build and install wheel
+        env:
+          # on Windows, MSVC picks up extra options from CL and LINK:
+          # debug symbols (.pdb) for reading crash dumps, optimised as usual
+          CL: ${{ runner.os == 'Windows' && '/Zi' || '' }}
+          LINK: ${{ runner.os == 'Windows' && '/DEBUG /OPT:REF /OPT:ICF' || '' }}
         run: |
           python setup.py bdist_wheel
           pip install dist/*.whl
-      - name: Test with pytest
+
+      # a native crash on Windows leaves a minidump to inspect
+      - name: Enable crash dumps
+        if: runner.os == 'Windows'
+        shell: pwsh
         run: |
-          pytest
+          $key = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps'
+          New-Item -Path $key -Force | Out-Null
+          New-ItemProperty -Path $key -Name DumpFolder -PropertyType ExpandString -Value "$env:RUNNER_TEMP\crashdumps" -Force | Out-Null
+          New-ItemProperty -Path $key -Name DumpType -PropertyType DWord -Value 1 -Force | Out-Null
+          New-ItemProperty -Path $key -Name DumpCount -PropertyType DWord -Value 5 -Force | Out-Null
+          # no dialog to wait on, and reporting switched on
+          $wer = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting'
+          New-ItemProperty -Path $wer -Name DontShowUI -PropertyType DWord -Value 1 -Force | Out-Null
+          New-ItemProperty -Path $wer -Name Disabled -PropertyType DWord -Value 0 -Force | Out-Null
+
+      - name: Test with pytest
+        if: runner.os != 'Windows'
+        run: |
+          pytest -v
+
+      # not under bash: its error mode suppresses the dumps; pytest
+      # inherits the error mode, so it is reset here explicitly
+      - name: Test with pytest (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Add-Type -Namespace Win32 -Name Kernel -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetErrorMode(uint mode);'
+          [Win32.Kernel]::SetErrorMode(0) | Out-Null
+          pytest -v
+          $code = $LASTEXITCODE
+          # give WER time to finish writing the dump
+          if ($code -ne 0) { Start-Sleep -Seconds 15 }
+          exit $code
+
+      - name: Upload crash dumps and symbols
+        if: failure() && runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: crashdumps-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/crashdumps
+            build/**/*.pyd
+            build/**/*.pdb
+          if-no-files-found: ignore

@@ -3298,6 +3298,11 @@ private:
 	std::vector<int> propagations_queue;
 	std::vector<PyObject*> reason_clauses; // if propagate_gives_reason = true
 	std::vector<PyObject*> ext_clauses; // if multi_clause = true
+	// propagate() is called repeatedly until it reaches its fixpoint:
+	// did its last call return literals, and has the propagator been
+	// notified of anything since then?
+	bool pyprop_batch;
+	bool pyprop_events;
 public:
 	bool passive;
 	bool enable;
@@ -3316,6 +3321,7 @@ public:
 		combined_has_clause = true;
 		multi_clause = false;
 		propagate_gives_reason = false;
+		pyprop_batch = pyprop_events = false;
 		pycadical195_callback_failed = false;
 		pyprop_cache();
 	}
@@ -3422,6 +3428,7 @@ public:
 		if (!zero_level && passive && !is_fixed)
 			return;
 
+		pyprop_events = true;
 		PyObject *status = pyprop_call_int(m_assign, "on_assignment", lit, is_fixed);
 		if (status == NULL) {
 			pycadical195_callback_failed = true;
@@ -3446,6 +3453,7 @@ public:
 		if (passive)
 			return;
 
+		pyprop_events = true;
 		PyObject *status = pyprop_call(m_level, "on_new_level");
 		if (status == NULL) {
 			pycadical195_callback_failed = true;
@@ -3463,6 +3471,7 @@ public:
 			propagations_queue.clear(); // we need to clear propagation
 						    // queue when backtracking!
 
+			pyprop_events = true;
 			PyObject *status = pyprop_call_int(m_backtrack, "on_backtrack", (int)new_level);
 			if (status == NULL) {
 				pycadical195_callback_failed = true;
@@ -3636,7 +3645,19 @@ public:
 		}
 		// if queue is empty
 		if (propagations_queue.empty()) {
+			// the previous batch is used up: the propagator is called
+			// again, so that it reaches its fixpoint before the solver
+			// makes a decision; this is done only if it has been notified
+			// of something since then, as otherwise it has nothing new to
+			// say (this also prevents infinite loops on a propagator that
+			// returns already satisfied literals over and over)
+			if (pyprop_batch && !pyprop_events) {
+				pyprop_batch = false;
+				return 0;
+			}
+
 			// call python method
+			pyprop_events = false;
 			PyObject *status = pyprop_call(m_propagate, "propagate");
 			if (status == NULL) {
 				pycadical195_callback_failed = true;
@@ -3660,16 +3681,14 @@ public:
 				return 0;
 			}
 			Py_DECREF(status);
+
+			pyprop_batch = !propagations_queue.empty();
 		}
 		if (!propagations_queue.empty()) {
 			// get item from queue
 			res = *propagations_queue.rbegin();
 			// pop item
 			propagations_queue.pop_back();
-			// ensure we end with a 0
-			if (propagations_queue.empty() && res != 0) {
-				propagations_queue.push_back(0);
-			}
 		}
 
 		return res;
@@ -4919,6 +4938,11 @@ private:
 	std::vector<int> propagations_queue;
 	std::vector<PyObject*> reason_clauses; // if propagate_gives_reason = true
 	std::vector<PyObject*> ext_clauses; // if multi_clause = true
+	// propagate() is called repeatedly until it reaches its fixpoint:
+	// did its last call return literals, and has the propagator been
+	// notified of anything since then?
+	bool pyprop_batch;
+	bool pyprop_events;
 public:
 	bool passive;
 	bool enable;
@@ -4937,6 +4961,7 @@ public:
 		combined_has_clause = true;
 		multi_clause = false;
 		propagate_gives_reason = false;
+		pyprop_batch = pyprop_events = false;
 		pycadical300_callback_failed = false;
 		pyprop_cache();
 	}
@@ -5070,6 +5095,7 @@ public:
 			if (!is_observed(lit))
 				continue;
 
+			pyprop_events = true;
 			PyObject *status = pyprop_call_int(m_assign, "on_assignment", lit, is_fixed);
 			if (status == NULL) {
 				pycadical300_callback_failed = true;
@@ -5095,6 +5121,7 @@ public:
 		if (passive)
 			return;
 
+		pyprop_events = true;
 		PyObject *status = pyprop_call(m_level, "on_new_level");
 		if (status == NULL) {
 			pycadical300_callback_failed = true;
@@ -5112,6 +5139,7 @@ public:
 			propagations_queue.clear(); // we need to clear propagation
 						    // queue when backtracking!
 
+			pyprop_events = true;
 			PyObject *status = pyprop_call_int(m_backtrack, "on_backtrack", (int)new_level);
 			if (status == NULL) {
 				pycadical300_callback_failed = true;
@@ -5285,7 +5313,19 @@ public:
 		}
 		// if queue is empty
 		if (propagations_queue.empty()) {
+			// the previous batch is used up: the propagator is called
+			// again, so that it reaches its fixpoint before the solver
+			// makes a decision; this is done only if it has been notified
+			// of something since then, as otherwise it has nothing new to
+			// say (this also prevents infinite loops on a propagator that
+			// returns already satisfied literals over and over)
+			if (pyprop_batch && !pyprop_events) {
+				pyprop_batch = false;
+				return 0;
+			}
+
 			// call python method
+			pyprop_events = false;
 			PyObject *status = pyprop_call(m_propagate, "propagate");
 			if (status == NULL) {
 				pycadical300_callback_failed = true;
@@ -5309,16 +5349,14 @@ public:
 				return 0;
 			}
 			Py_DECREF(status);
+
+			pyprop_batch = !propagations_queue.empty();
 		}
 		if (!propagations_queue.empty()) {
 			// get item from queue
 			res = *propagations_queue.rbegin();
 			// pop item
 			propagations_queue.pop_back();
-			// ensure we end with a 0
-			if (propagations_queue.empty() && res != 0) {
-				propagations_queue.push_back(0);
-			}
 		}
 
 		return res;
@@ -5794,6 +5832,17 @@ static PyObject *py_cadical300_isdeclit(PyObject *self, PyObject *args)
 #ifdef WITH_ERGO
 static thread_local bool pyergo_callback_failed = false;
 
+// The shim reports a solver that ran out of memory (or of clause references)
+// through its return value; as for the Minisat-family solvers, this becomes
+// a Python MemoryError.
+#define PYERGO_CHECK_OOM(res) \
+	if ((res) == ERGO_SHIM_NOMEM) { \
+		PyErr_Format(PyExc_MemoryError, \
+			"Solver ran out of addressable memory (%s)", \
+			ergo_shim_nomem_msg()); \
+		return NULL; \
+	}
+
 //
 //=============================================================================
 static inline bool ergo_iterate(PyObject *obj, vector<int>& v, int& max_var)
@@ -5888,6 +5937,7 @@ static PyObject *py_ergo_add_cl(PyObject *self, PyObject *args)
 		return NULL;
 
 	int res = ergo_shim_add_cl(s, c.empty() ? NULL : &c[0], (int)c.size(), max_var);
+	PYERGO_CHECK_OOM(res);
 
 	PyObject *ret = PyBool_FromLong((long)res);
 	return ret;
@@ -5917,6 +5967,7 @@ static PyObject *py_ergo_solve(PyObject *self, PyObject *args)
 		sig_save = PyOS_setsig(SIGINT, sigint_handler);
 
 		if (setjmp(env) != 0) {
+			ergo_shim_untrap();
 			PyErr_SetString(SATError, "Caught keyboard interrupt");
 			return NULL;
 		}
@@ -5927,6 +5978,8 @@ static PyObject *py_ergo_solve(PyObject *self, PyObject *args)
 
 	if (main_thread)
 		PyOS_setsig(SIGINT, sig_save);
+
+	PYERGO_CHECK_OOM(res);
 
 	if (pyergo_callback_failed || PyErr_Occurred())
 		return NULL;
@@ -5971,6 +6024,7 @@ static PyObject *py_ergo_solve_lim(PyObject *self, PyObject *args)
 			sig_save = PyOS_setsig(SIGINT, sigint_handler);
 
 			if (setjmp(env) != 0) {
+				ergo_shim_untrap();
 				PyErr_SetString(SATError, "Caught keyboard interrupt");
 				return NULL;
 			}
@@ -5986,6 +6040,8 @@ static PyObject *py_ergo_solve_lim(PyObject *self, PyObject *args)
 		res = ergo_shim_solve_lim(s, a.empty() ? NULL : &a[0], (int)a.size());
 		Py_END_ALLOW_THREADS
 	}
+
+	PYERGO_CHECK_OOM(res);
 
 	if (pyergo_callback_failed || PyErr_Occurred())
 		return NULL;
@@ -6022,6 +6078,7 @@ static PyObject *py_ergo_propagate(PyObject *self, PyObject *args)
 		sig_save = PyOS_setsig(SIGINT, sigint_handler);
 
 		if (setjmp(env) != 0) {
+			ergo_shim_untrap();
 			PyErr_SetString(SATError, "Caught keyboard interrupt");
 			return NULL;
 		}
@@ -6035,6 +6092,8 @@ static PyObject *py_ergo_propagate(PyObject *self, PyObject *args)
 
 	if (main_thread)
 		PyOS_setsig(SIGINT, sig_save);
+
+	PYERGO_CHECK_OOM(res);  // nothing was returned in prop
 
 	if (pyergo_callback_failed || PyErr_Occurred()) {
 		free(prop);
@@ -6087,7 +6146,9 @@ static PyObject *py_ergo_setphases(PyObject *self, PyObject *args)
 	if (pyiter_to_vector(p_obj, p, max_var) == false)
 		return NULL;
 
-	ergo_shim_setphases(s, p.empty() ? NULL : &p[0], (int)p.size(), hard != 0);
+	int res = ergo_shim_setphases(s, p.empty() ? NULL : &p[0], (int)p.size(),
+			hard != 0);
+	PYERGO_CHECK_OOM(res);
 
 	Py_RETURN_NONE;
 }
@@ -6371,13 +6432,17 @@ static ERGO_OPTS(int) ergo_opts_i[] = {
 	{ "restart-first",   ergo_shim_set_restart_first   },
 	{ "min-learnts",     ergo_shim_set_min_learnts     },
 	{ "ccmin-mode",      ergo_shim_set_ccmin_mode      },
-	{ "phase-saving",    ergo_shim_set_phase_saving    }
+	{ "phase-saving",    ergo_shim_set_phase_saving    },
+	{ "lbd-assump",      ergo_shim_set_lbd_assump      }
 };
 
 static ERGO_OPTS(bool) ergo_opts_b[] = {
 	{ "keep-bin",        ergo_shim_set_keep_bin        },
 	{ "lcm",             ergo_shim_set_lcm             },
-	{ "glucose-bump",    ergo_shim_set_glucose_bump    }
+	{ "keep-active",     ergo_shim_set_keep_active     },
+	{ "force-unsat",     ergo_shim_set_force_unsat     },
+	{ "glucose-bump",    ergo_shim_set_glucose_bump    },
+	{ "chrono",          ergo_shim_set_chrono          }
 };
 
 static ERGO_OPTS(int64_t) ergo_opts_l[] = {
@@ -6463,8 +6528,9 @@ static PyObject *py_ergo_setacts(PyObject *self, PyObject *args)
 	if (!pydict_to_acts(a_obj, vars, acts, max_var))
 		return NULL;
 
-	ergo_shim_setacts(s, vars.empty() ? NULL : &vars[0],
-	                     acts.empty() ? NULL : &acts[0], (int)vars.size());
+	int res = ergo_shim_setacts(s, vars.empty() ? NULL : &vars[0],
+	                               acts.empty() ? NULL : &acts[0], (int)vars.size());
+	PYERGO_CHECK_OOM(res);
 
 	Py_RETURN_NONE;
 }
@@ -6505,6 +6571,11 @@ private:
 	std::vector<int> reason_queue;
 	int  reason_lit_for;              // which propagated_lit reason_queue answers; 0 = stale
 	std::vector<int> clause_queue;
+	// propagate() is called repeatedly until it reaches its fixpoint:
+	// did its last call return literals, and has the propagator been
+	// notified of anything since then?
+	bool pyprop_batch;
+	bool pyprop_events;
 
 public:
 	bool passive;
@@ -6514,7 +6585,8 @@ public:
 	bool combined_has_clause; // true iff the propagator has no has_clause() method
 
 	PyExternalPropagatorErgo(PyObject *p) :
-			py_prop(p), reason_lit_for(0), passive(false), enable(false),
+			py_prop(p), reason_lit_for(0), pyprop_batch(false),
+			pyprop_events(false), passive(false), enable(false),
 			disable(false), zero_level(true), combined_has_clause(true) {
 		pyprop_cache();
 	}
@@ -6591,6 +6663,7 @@ public:
 		if (!p->zero_level && p->passive) return;
 
 		for (int i = 0; i < n; ++i) {
+			p->pyprop_events = true;
 			PyObject *status = p->pyprop_call_int(p->m_assign, "on_assignment",
 					lits[i], p->zero_level ? 1 : 0);
 			if (status == NULL) { pyergo_callback_failed = true; return; }
@@ -6611,6 +6684,7 @@ public:
 		p->zero_level = false;
 		if (p->passive) return;
 
+		p->pyprop_events = true;
 		PyObject *status = p->pyprop_call(p->m_level, "on_new_level");
 		if (status == NULL) { pyergo_callback_failed = true; return; }
 		Py_DECREF(status);
@@ -6626,6 +6700,7 @@ public:
 		p->reason_lit_for = 0;
 
 		if (!p->passive) {
+			p->pyprop_events = true;
 			PyObject *status = p->pyprop_call_int(p->m_backtrack, "on_backtrack", new_level);
 			if (status == NULL) { pyergo_callback_failed = true; return; }
 			Py_DECREF(status);
@@ -6660,6 +6735,17 @@ public:
 		if (!p->zero_level && p->passive) return 0;
 
 		if (p->propagate_queue.empty()) {
+			// the previous batch is used up: the propagator is called again
+			// only if it has been notified of something since then, as
+			// otherwise it has nothing new to say (this also prevents
+			// infinite loops on a propagator that returns already satisfied
+			// literals over and over)
+			if (p->pyprop_batch && !p->pyprop_events) {
+				p->pyprop_batch = false;
+				return 0;
+			}
+
+			p->pyprop_events = false;
 			PyObject *status = p->pyprop_call(p->m_propagate, "propagate");
 			if (status == NULL) { pyergo_callback_failed = true; return 0; }
 
@@ -6669,6 +6755,7 @@ public:
 			if (!ok) { pyergo_callback_failed = true; return 0; }
 
 			reverse(p->propagate_queue.begin(), p->propagate_queue.end());
+			p->pyprop_batch = !p->propagate_queue.empty();
 		}
 		if (p->propagate_queue.empty())
 			return 0;

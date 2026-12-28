@@ -145,7 +145,7 @@ diff -Naur solvers/minisat22/core/Solver.cc solvers/m22/core/Solver.cc
  |  Description:
  |    Specialized analysis procedure to express the final conflict in terms of assumptions.
  |    Calculates the (possibly empty) set of assumptions that led to the assignment of 'p', and
-@@ -434,15 +435,65 @@
+@@ -434,15 +435,68 @@
      trail.push_(p);
  }
  
@@ -157,6 +157,9 @@ diff -Naur solvers/minisat22/core/Solver.cc solvers/m22/core/Solver.cc
  
 +    if (!ok)
 +        return false;
++
++    // propagate from level 0, dropping a trail kept by a warm start
++    cancelUntil(0);
 +
 +    bool    st = true;
 +    int  level = decisionLevel();
@@ -213,7 +216,7 @@ diff -Naur solvers/minisat22/core/Solver.cc solvers/m22/core/Solver.cc
  |    Post-conditions:
  |      * the propagation queue is empty, even if there was a conflict.
  |________________________________________________________________________________________________@*/
-@@ -511,16 +562,16 @@
+@@ -511,16 +565,16 @@
  /*_________________________________________________________________________________________________
  |
  |  reduceDB : ()  ->  [void]
@@ -234,7 +237,7 @@ diff -Naur solvers/minisat22/core/Solver.cc solvers/m22/core/Solver.cc
  };
  void Solver::reduceDB()
  {
-@@ -569,7 +620,7 @@
+@@ -569,7 +623,7 @@
  /*_________________________________________________________________________________________________
  |
  |  simplify : [void]  ->  [bool]
@@ -243,7 +246,7 @@ diff -Naur solvers/minisat22/core/Solver.cc solvers/m22/core/Solver.cc
  |  Description:
  |    Simplify the clause database according to the current top-level assigment. Currently, the only
  |    thing done here is the removal of satisfied clauses, but more things can be put here.
-@@ -601,11 +652,11 @@
+@@ -601,11 +655,11 @@
  /*_________________________________________________________________________________________________
  |
  |  search : (nof_conflicts : int) (params : const SearchParams&)  ->  [lbool]
@@ -258,7 +261,7 @@ diff -Naur solvers/minisat22/core/Solver.cc solvers/m22/core/Solver.cc
  |  Output:
  |    'l_True' if a partial assigment that is consistent with respect to the clauseset is found. If
  |    all variables are decision variables, this means that the clause set is satisfiable. 'l_False'
-@@ -649,15 +700,15 @@
+@@ -649,15 +703,15 @@
                  max_learnts             *= learntsize_inc;
  
                  if (verbosity >= 1)
@@ -278,7 +281,7 @@ diff -Naur solvers/minisat22/core/Solver.cc solvers/m22/core/Solver.cc
                  // Reached bound on number of conflicts:
                  progress_estimate = progressEstimate();
                  cancelUntil(0);
-@@ -788,13 +839,127 @@
+@@ -788,13 +842,127 @@
      }else if (status == l_False && conflict.size() == 0)
          ok = false;
  
@@ -408,7 +411,7 @@ diff -Naur solvers/minisat22/core/Solver.cc solvers/m22/core/Solver.cc
  // FIXME: this needs to be rewritten completely.
  
  static Var mapVar(Var x, vec<Var>& map, Var& max)
-@@ -843,7 +1008,7 @@
+@@ -843,7 +1011,7 @@
      for (int i = 0; i < clauses.size(); i++)
          if (!satisfied(ca[clauses[i]]))
              cnt++;
@@ -417,7 +420,7 @@ diff -Naur solvers/minisat22/core/Solver.cc solvers/m22/core/Solver.cc
      for (int i = 0; i < clauses.size(); i++)
          if (!satisfied(ca[clauses[i]])){
              Clause& c = ca[clauses[i]];
-@@ -913,11 +1078,11 @@
+@@ -913,11 +1081,11 @@
  {
      // Initialize the next region to a size corresponding to the estimated utilization degree. This
      // is not precise but should avoid some unnecessary reallocations for the new region:

@@ -42,18 +42,68 @@
 +#-------------------------------------------------------------------------------
 --- solvers/ergo_prepatch_ref/pysat_shim.c
 +++ solvers/ergo/pysat_shim.c
-@@ -0,0 +1,414 @@
+@@ -0,0 +1,541 @@
 +/*
 + * pysat_shim.c
 + *
 + */
 +
++#include <setjmp.h>
 +#include <stdlib.h>
 +#include <string.h>
 +#include "ergo.h"
 +
 +#define ERGO_SHIM_HAVE_TYPES
 +#include "pysat_shim.h"
++
++// A failure Ergo cannot recover from (running out of memory or of clause
++// references) ends the guarded shim call it happens in, which then returns
++// ERGO_SHIM_NOMEM; after that the solver can only be deleted. Guarded calls
++// nest (a propagator's callback may add a clause) and may run in several
++// threads. Temporaries of the call that failed are not freed.
++static _Thread_local sigjmp_buf *ergo_shim_trap = NULL;
++static _Thread_local const char *ergo_shim_msg  = "";
++
++// outside a guarded call it returns, and Ergo aborts
++//=============================================================================
++static void ergo_shim_fatal(const char *msg)
++{
++	if (ergo_shim_trap) {
++		ergo_shim_msg = msg;
++		siglongjmp(*ergo_shim_trap, 1);
++	}
++}
++
++//
++//=============================================================================
++static __attribute__((constructor)) void ergo_shim_init(void)
++{
++	fatal_set(ergo_shim_fatal);
++}
++
++#define ERGO_SHIM_GUARD()                                                     \
++	sigjmp_buf here_, *outer_ = ergo_shim_trap;                           \
++	if (sigsetjmp(here_, 0)) {  /* the signal mask is not saved */         \
++		ergo_shim_trap = outer_;                                      \
++		return ERGO_SHIM_NOMEM;                                       \
++	}                                                                     \
++	ergo_shim_trap = &here_
++
++#define ERGO_SHIM_DONE() (ergo_shim_trap = outer_)
++
++// what failed in the last call that returned ERGO_SHIM_NOMEM
++//=============================================================================
++const char *ergo_shim_nomem_msg(void)
++{
++	return ergo_shim_msg;
++}
++
++// to be called after jumping out of guarded calls, e.g. from a signal handler
++//=============================================================================
++void ergo_shim_untrap(void)
++{
++	ergo_shim_trap = NULL;
++}
 +
 +//
 +//=============================================================================
@@ -98,8 +148,13 @@
 +	} buf;
 +	struct clause *cl = &buf.cl;
 +
-+	if (n > 64)
++	ERGO_SHIM_GUARD();
++
++	if (n > 64) {
 +		cl = malloc(sizeof(struct clause) + n * sizeof(int));
++		if (!cl)
++			fatal("out of memory allocating a clause");
++	}
 +
 +	ergo_shim_declare(s, max_var);
 +
@@ -111,6 +166,7 @@
 +	if (cl != &buf.cl)
 +		free(cl);
 +
++	ERGO_SHIM_DONE();
 +	return res;
 +}
 +
@@ -118,12 +174,15 @@
 +//=============================================================================
 +int ergo_shim_solve(struct ergo *s, const int *assumps, int n)
 +{
++	ERGO_SHIM_GUARD();
++
 +	ergo_shim_declare(s, ergo_shim_dimacs_max(assumps, n));
 +
 +	struct int_vect a = ergo_shim_encode(assumps, n);
 +	int res = ergo_solve(s, &a);
 +	vect_destroy(&a);
 +
++	ERGO_SHIM_DONE();
 +	return res;
 +}
 +
@@ -131,19 +190,24 @@
 +//=============================================================================
 +int ergo_shim_solve_lim(struct ergo *s, const int *assumps, int n)
 +{
++	ERGO_SHIM_GUARD();
++
 +	ergo_shim_declare(s, ergo_shim_dimacs_max(assumps, n));
 +
 +	struct int_vect a = ergo_shim_encode(assumps, n);
 +	lbool res = ergo_solve_lim(s, &a);
 +	vect_destroy(&a);
 +
++	ERGO_SHIM_DONE();
 +	return res == ltrue ? 1 : (res == lfalse ? -1 : 0);
 +}
 +
 +//
 +//=============================================================================
-+void ergo_shim_setphases(struct ergo *s, const int *lits, int n, bool hard)
++int ergo_shim_setphases(struct ergo *s, const int *lits, int n, bool hard)
 +{
++	ERGO_SHIM_GUARD();
++
 +	ergo_shim_declare(s, ergo_shim_dimacs_max(lits, n));
 +
 +	struct int_vect p = ergo_shim_encode(lits, n);
@@ -153,6 +217,9 @@
 +
 +	ergo_set_polar(s, &p, hard);
 +	vect_destroy(&p);
++
++	ERGO_SHIM_DONE();
++	return 0;
 +}
 +
 +//
@@ -166,6 +233,8 @@
 +	int *prop_n
 +)
 +{
++	ERGO_SHIM_GUARD();
++
 +	ergo_shim_declare(s, ergo_shim_dimacs_max(assumps, n));
 +
 +	struct int_vect a = ergo_shim_encode(assumps, n);
@@ -174,6 +243,8 @@
 +	int res = ergo_prop_check(s, &a, &p, psaving);
 +
 +	int *out = malloc(p.nmemb * sizeof(int));
++	if (!out && p.nmemb)
++		fatal("out of memory allocating propagated literals");
 +	for (size_t i = 0; i < p.nmemb; ++i) {
 +		int enc = ((int *)p.ptr)[i];
 +		out[i] = (lit_var(enc) + 1) * (lit_sign(enc) ? -1 : 1);
@@ -185,6 +256,7 @@
 +	vect_destroy(&a);
 +	vect_destroy(&p);
 +
++	ERGO_SHIM_DONE();
 +	return res;
 +}
 +
@@ -306,6 +378,21 @@
 +	s->lcm = val;
 +}
 +
++
++//
++//=============================================================================
++void ergo_shim_set_keep_active(struct ergo *s, bool val)
++{
++	s->keep_active = val;
++}
++
++//
++//=============================================================================
++void ergo_shim_set_force_unsat(struct ergo *s, bool val)
++{
++	s->force_unsat = val;
++}
++
 +//
 +//=============================================================================
 +void ergo_shim_set_reducedb_policy(struct ergo *s, const char *policy)
@@ -329,8 +416,24 @@
 +
 +//
 +//=============================================================================
-+void ergo_shim_setacts(struct ergo *s, const int *vars, const double *acts, int n)
++void ergo_shim_set_lbd_assump(struct ergo *s, int val)
 +{
++	s->lbd_assump = val;
++}
++
++//
++//=============================================================================
++void ergo_shim_set_chrono(struct ergo *s, bool val)
++{
++	s->chrono = val;
++}
++
++//
++//=============================================================================
++int ergo_shim_setacts(struct ergo *s, const int *vars, const double *acts, int n)
++{
++	ERGO_SHIM_GUARD();
++
 +	// every variable has to exist before ergo_set_acts() indexes it
 +	ergo_shim_declare(s, ergo_shim_dimacs_max(vars, n));
 +
@@ -347,6 +450,9 @@
 +	ergo_set_acts(s, &v, &a);
 +	vect_destroy(&v);
 +	vect_destroy(&a);
++
++	ERGO_SHIM_DONE();
++	return 0;
 +}
 +
 +//
@@ -381,10 +487,26 @@
 +	s->adapt_at = (uint64_t)at;
 +}
 +
-+// mirrors cli.c's set_emulation_mode(), via the setters above
++// mirrors cli.c's set_emulation_mode(), via the setters above; unlike
++// cli.c, a preset is applied to a live solver, possibly on top of another
++// one, so every preset starts from ergo's own defaults (see ergo_new())
 +//=============================================================================
 +void ergo_shim_set_emulate(struct ergo *s, const char *target)
 +{
++	ergo_shim_set_cla_decay      (s, 0.999);
++	ergo_shim_set_var_decay      (s, 0.95);
++	ergo_shim_set_restart_inc    (s, 2.0);
++	ergo_shim_set_restart_policy (s, "geom");
++	ergo_shim_set_reducedb_policy(s, "standard");
++	ergo_shim_set_ccmin_mode     (s, 0);
++	ergo_shim_set_phase_saving   (s, 0);
++	ergo_shim_set_keep_bin       (s, false);
++	ergo_shim_set_glucose_bump   (s, false);
++	ergo_shim_set_lcm            (s, false);
++	ergo_shim_set_keep_active    (s, false);
++	ergo_shim_set_force_unsat    (s, false);
++	ergo_shim_set_adapt_at       (s, -1);
++
 +	if (!strcmp(target, "m2.0")) {
 +		ergo_shim_set_cla_decay(s, 0.999);
 +		ergo_shim_set_var_decay(s, 0.95);
@@ -413,7 +535,7 @@
 +		ergo_shim_set_phase_saving(s, 2);
 +		ergo_shim_set_glucose_bump(s, true);
 +	}
-+	else if (!strcmp(target, "g4.2")) {
++	else if (!strcmp(target, "g4.1") || !strcmp(target, "g4.2")) {
 +		ergo_shim_set_cla_decay(s, 0.999);
 +		ergo_shim_set_var_decay(s, 0.8);
 +		ergo_shim_set_restart_inc(s, 2.0);
@@ -422,12 +544,17 @@
 +		ergo_shim_set_ccmin_mode(s, 2);
 +		ergo_shim_set_phase_saving(s, 2);
 +		ergo_shim_set_glucose_bump(s, true);
-+		ergo_shim_set_lcm(s, true);
-+		// glucose 4.2.1 evaluates its strategy switch at 100000
-+		// conflicts (glucose421/core/Solver.cc:117)
-+		ergo_shim_set_adapt_at(s, 100000);
++		ergo_shim_set_force_unsat(s, true);
++		// glucose 4.2.1 adds its own LCM and keeps the 10% most
++		// active learnts at each reduction
++		if (!strcmp(target, "g4.2")) {
++			ergo_shim_set_lcm(s, true);
++			ergo_shim_set_keep_active(s, true);
++		}
++		// Glucose's 'adapt' is not part of the emulation, i.e. this is
++		// Glucose run with -no-adapt
 +	}
-+	// anything else (including "none") is a no-op
++	// "none" keeps the defaults
 +}
 +
 +//
@@ -459,7 +586,7 @@
 +}
 --- solvers/ergo_prepatch_ref/pysat_shim.h
 +++ solvers/ergo/pysat_shim.h
-@@ -0,0 +1,110 @@
+@@ -0,0 +1,120 @@
 +/*
 + * pysat_shim.h
 + *
@@ -501,12 +628,18 @@
 +
 +extern void         ergo_set_proof       (struct ergo *, FILE *);
 +
-+// extra shim on top
++// extra shim on top; the calls returning int return ERGO_SHIM_NOMEM if Ergo
++// ran out of memory or of clause references in them, after which the solver
++// can only be deleted; ergo_shim_nomem_msg() then says what failed
++#define ERGO_SHIM_NOMEM (-2)
++extern const char *ergo_shim_nomem_msg   (void);
++extern void ergo_shim_untrap             (void);
++
 +extern int  ergo_shim_add_cl             (struct ergo *, const int *, int, int);
 +extern int  ergo_shim_solve              (struct ergo *, const int *, int);
 +extern int  ergo_shim_solve_lim          (struct ergo *, const int *, int);
-+extern void ergo_shim_setphases          (struct ergo *, const int *, int, bool);
-+extern void ergo_shim_setacts            (struct ergo *, const int *, const double *, int);
++extern int  ergo_shim_setphases          (struct ergo *, const int *, int, bool);
++extern int  ergo_shim_setacts            (struct ergo *, const int *, const double *, int);
 +extern void ergo_shim_getacts            (struct ergo *, const int *, double *, int);
 +extern int  ergo_shim_prop_check         (struct ergo *, const int *, int, int, int **, int *);
 +extern int  ergo_shim_model_at           (struct ergo *, int);
@@ -523,9 +656,13 @@
 +extern void ergo_shim_set_jw_mode        (struct ergo *, const char *);
 +extern void ergo_shim_set_keep_bin       (struct ergo *, bool);
 +extern void ergo_shim_set_lcm            (struct ergo *, bool);
++extern void ergo_shim_set_keep_active    (struct ergo *, bool);
++extern void ergo_shim_set_force_unsat    (struct ergo *, bool);
 +extern void ergo_shim_set_reducedb_policy(struct ergo *, const char *);
 +extern void ergo_shim_set_reduce_by      (struct ergo *, double);
 +extern void ergo_shim_set_glucose_bump   (struct ergo *, bool);
++extern void ergo_shim_set_lbd_assump     (struct ergo *, int);
++extern void ergo_shim_set_chrono         (struct ergo *, bool);
 +extern void ergo_shim_set_adapt_at       (struct ergo *, int64_t);
 +extern void ergo_shim_set_emulate        (struct ergo *, const char *);
 +

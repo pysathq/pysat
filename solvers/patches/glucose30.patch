@@ -575,7 +575,7 @@ diff -Naur solvers/glucose30/core/Solver.cc solvers/g30/core/Solver.cc
  
              seen[x] = 0;
          }
-@@ -760,21 +766,73 @@
+@@ -760,21 +766,76 @@
  
  void Solver::uncheckedEnqueue(Lit p, CRef from)
  {
@@ -594,6 +594,9 @@ diff -Naur solvers/glucose30/core/Solver.cc solvers/g30/core/Solver.cc
  
 +    if (!ok)
 +        return false;
++
++    // propagate from level 0, dropping a trail kept by a warm start
++    cancelUntil(0);
 +
 +    bool    st = true;
 +    int  level = decisionLevel();
@@ -652,7 +655,7 @@ diff -Naur solvers/glucose30/core/Solver.cc solvers/g30/core/Solver.cc
  |    Post-conditions:
  |      * the propagation queue is empty, even if there was a conflict.
  |________________________________________________________________________________________________@*/
-@@ -790,29 +848,29 @@
+@@ -790,29 +851,29 @@
          Watcher        *i, *j, *end;
          num_props++;
  
@@ -692,7 +695,7 @@ diff -Naur solvers/glucose30/core/Solver.cc solvers/g30/core/Solver.cc
                  *j++ = *i++; continue; }
  
              // Make sure the false literal is data[1]:
-@@ -827,23 +885,23 @@
+@@ -827,23 +888,23 @@
              // If 0th watch is true, then clause is already satisfied.
              Lit     first = c[0];
              Watcher w     = Watcher(cr, first);
@@ -722,7 +725,7 @@ diff -Naur solvers/glucose30/core/Solver.cc solvers/g30/core/Solver.cc
  		      break;
  		    }
  		  }
-@@ -856,8 +914,8 @@
+@@ -856,8 +917,8 @@
  		goto NextClause; }
  	    } else {  // ----------------- DEFAULT  MODE (NOT INCREMENTAL)
  	      for (int k = 2; k < c.size(); k++) {
@@ -733,7 +736,7 @@ diff -Naur solvers/glucose30/core/Solver.cc solvers/g30/core/Solver.cc
  		  c[1] = c[k]; c[k] = false_lit;
  		  watches[~c[1]].push(w);
  		  goto NextClause; }
-@@ -866,7 +924,7 @@
+@@ -866,7 +927,7 @@
  
              // Did not find watch -- clause is unit under assignment:
              *j++ = w;
@@ -742,7 +745,7 @@ diff -Naur solvers/glucose30/core/Solver.cc solvers/g30/core/Solver.cc
                  confl = cr;
                  qhead = trail.size();
                  // Copy the remaining watches:
-@@ -874,8 +932,8 @@
+@@ -874,8 +935,8 @@
                      *j++ = *i++;
              }else {
                  uncheckedEnqueue(first, cr);
@@ -753,7 +756,7 @@ diff -Naur solvers/glucose30/core/Solver.cc solvers/g30/core/Solver.cc
  	    }
          NextClause:;
          }
-@@ -883,7 +941,7 @@
+@@ -883,7 +944,7 @@
      }
      propagations += num_props;
      simpDB_props -= num_props;
@@ -762,7 +765,7 @@ diff -Naur solvers/glucose30/core/Solver.cc solvers/g30/core/Solver.cc
      return confl;
  }
  
-@@ -891,48 +949,50 @@
+@@ -891,48 +952,50 @@
  /*_________________________________________________________________________________________________
  |
  |  reduceDB : ()  ->  [void]
@@ -829,7 +832,7 @@ diff -Naur solvers/glucose30/core/Solver.cc solvers/g30/core/Solver.cc
    // Don't delete binary or locked clauses. From the rest, delete clauses from the first half
    // Keep clauses which seem to be usefull (their lbd was reduce during this sequence)
  
-@@ -957,13 +1017,13 @@
+@@ -957,13 +1020,13 @@
  
  void Solver::removeSatisfied(vec<CRef>& cs)
  {
@@ -845,7 +848,7 @@ diff -Naur solvers/glucose30/core/Solver.cc solvers/g30/core/Solver.cc
              removeClause(cs[i]);
          else
              cs[j++] = cs[i];
-@@ -976,7 +1036,7 @@
+@@ -976,7 +1039,7 @@
  {
      vec<Var> vs;
      for (Var v = 0; v < nVars(); v++)
@@ -854,7 +857,7 @@ diff -Naur solvers/glucose30/core/Solver.cc solvers/g30/core/Solver.cc
              vs.push(v);
      order_heap.build(vs);
  }
-@@ -985,7 +1045,7 @@
+@@ -985,7 +1048,7 @@
  /*_________________________________________________________________________________________________
  |
  |  simplify : [void]  ->  [bool]
@@ -863,7 +866,7 @@ diff -Naur solvers/glucose30/core/Solver.cc solvers/g30/core/Solver.cc
  |  Description:
  |    Simplify the clause database according to the current top-level assigment. Currently, the only
  |    thing done here is the removal of satisfied clauses, but more things can be put here.
-@@ -1017,15 +1077,15 @@
+@@ -1017,15 +1080,15 @@
  /*_________________________________________________________________________________________________
  |
  |  search : (nof_conflicts : int) (params : const SearchParams&)  ->  [lbool]
@@ -885,7 +888,7 @@ diff -Naur solvers/glucose30/core/Solver.cc solvers/g30/core/Solver.cc
  |________________________________________________________________________________________________@*/
  lbool Solver::search(int nof_conflicts)
  {
-@@ -1045,16 +1105,16 @@
+@@ -1045,16 +1108,16 @@
              var_decay += 0.01;
  
  	  if (verbosity >= 1 && conflicts%verbEveryConflicts==0){
@@ -908,7 +911,7 @@ diff -Naur solvers/glucose30/core/Solver.cc solvers/g30/core/Solver.cc
  	  trailQueue.push(trail.size());
  	  // BLOCK RESTART (CP 2012 paper)
  	  if( conflictsRestarts>LOWER_BOUND_FOR_BLOCKING_RESTART && lbdQueue.isvalid()  && trail.size()>R*trailQueue.getavg()) {
-@@ -1069,13 +1129,13 @@
+@@ -1069,13 +1132,13 @@
  
  	    lbdQueue.push(nblevels);
  	    sumLBD += nblevels;
@@ -924,7 +927,7 @@ diff -Naur solvers/glucose30/core/Solver.cc solvers/g30/core/Solver.cc
                              (-2 * sign(learnt_clause[i]) + 1) );
                fprintf(certifiedOutput, "0\n");
              }
-@@ -1084,7 +1144,7 @@
+@@ -1084,7 +1147,7 @@
  	      uncheckedEnqueue(learnt_clause[0]);nbUn++;
              }else{
                  CRef cr = ca.alloc(learnt_clause, true);
@@ -933,7 +936,7 @@ diff -Naur solvers/glucose30/core/Solver.cc solvers/g30/core/Solver.cc
  		ca[cr].setSizeWithoutSelectors(szWoutSelectors);
  		if(nblevels<=2) nbDL2++; // stats
  		if(ca[cr].size()==2) nbBin++; // stats
-@@ -1097,9 +1157,9 @@
+@@ -1097,9 +1160,9 @@
              varDecayActivity();
              claDecayActivity();
  
@@ -945,7 +948,7 @@ diff -Naur solvers/glucose30/core/Solver.cc solvers/g30/core/Solver.cc
  	  if (
  	      ( lbdQueue.isvalid() && ((lbdQueue.getavg()*K) > (sumLBD / conflictsRestarts)))) {
  	    lbdQueue.fastclear();
-@@ -1109,33 +1169,32 @@
+@@ -1109,33 +1172,32 @@
  	      bt = (decisionLevel()<assumptions.size()) ? decisionLevel() : assumptions.size();
  	    }
  	    cancelUntil(bt);
@@ -987,7 +990,7 @@ diff -Naur solvers/glucose30/core/Solver.cc solvers/g30/core/Solver.cc
                  }else{
                      next = p;
                      break;
-@@ -1148,9 +1207,9 @@
+@@ -1148,9 +1210,9 @@
                  next = pickBranchLit();
  
                  if (next == lit_Undef){
@@ -999,7 +1002,7 @@ diff -Naur solvers/glucose30/core/Solver.cc solvers/g30/core/Solver.cc
  		}
              }
  
-@@ -1179,25 +1238,67 @@
+@@ -1179,25 +1241,67 @@
  void Solver::printIncrementalStats() {
  
    printf("c---------- Glucose Stats -------------------------\n");
@@ -1077,7 +1080,7 @@ diff -Naur solvers/glucose30/core/Solver.cc solvers/g30/core/Solver.cc
  // NOTE: assumptions passed in member-variable 'assumptions'.
  lbool Solver::solve_()
  {
-@@ -1208,29 +1309,31 @@
+@@ -1208,29 +1312,31 @@
    }
      model.clear();
      conflict.clear();
@@ -1117,7 +1120,7 @@ diff -Naur solvers/glucose30/core/Solver.cc solvers/g30/core/Solver.cc
  
        printf("c |          RESTARTS           |          ORIGINAL         |              LEARNT              | Progress |\n");
        printf("c |       NB   Blocked  Avg Cfc |    Vars  Clauses Literals |   Red   Learnts    LBD2  Removed |          |\n");
-@@ -1239,7 +1342,7 @@
+@@ -1239,7 +1345,7 @@
  
      // Search:
      int curr_restarts = 0;
@@ -1126,7 +1129,7 @@ diff -Naur solvers/glucose30/core/Solver.cc solvers/g30/core/Solver.cc
        status = search(0); // the parameter is useless in glucose, kept to allow modifications
  
          if (!withinBudget()) break;
-@@ -1251,30 +1354,37 @@
+@@ -1251,30 +1357,37 @@
  
  
      if (certifiedUNSAT){ // Want certified output
@@ -1176,7 +1179,7 @@ diff -Naur solvers/glucose30/core/Solver.cc solvers/g30/core/Solver.cc
        totalTime4Unsat +=(finalTime-curTime);
      }
  
-@@ -1283,8 +1393,150 @@
+@@ -1283,8 +1396,150 @@
  }
  
  //=================================================================================================
@@ -1328,7 +1331,7 @@ diff -Naur solvers/glucose30/core/Solver.cc solvers/g30/core/Solver.cc
  // FIXME: this needs to be rewritten completely.
  
  static Var mapVar(Var x, vec<Var>& map, Var& max)
-@@ -1302,7 +1554,7 @@
+@@ -1302,7 +1557,7 @@
      if (satisfied(c)) return;
  
      for (int i = 0; i < c.size(); i++)
@@ -1337,7 +1340,7 @@ diff -Naur solvers/glucose30/core/Solver.cc solvers/g30/core/Solver.cc
              fprintf(f, "%s%d ", sign(c[i]) ? "-" : "", mapVar(var(c[i]), map, max)+1);
      fprintf(f, "0\n");
  }
-@@ -1333,12 +1585,12 @@
+@@ -1333,12 +1588,12 @@
      for (int i = 0; i < clauses.size(); i++)
          if (!satisfied(ca[clauses[i]]))
              cnt++;
@@ -1352,7 +1355,7 @@ diff -Naur solvers/glucose30/core/Solver.cc solvers/g30/core/Solver.cc
                      mapVar(var(c[j]), map, max);
          }
  
-@@ -1348,7 +1600,7 @@
+@@ -1348,7 +1603,7 @@
      fprintf(f, "p cnf %d %d\n", max, cnt);
  
      for (int i = 0; i < assumptions.size(); i++){
@@ -1361,7 +1364,7 @@ diff -Naur solvers/glucose30/core/Solver.cc solvers/g30/core/Solver.cc
          fprintf(f, "%s%d 0\n", sign(assumptions[i]) ? "-" : "", mapVar(var(assumptions[i]), map, max)+1);
      }
  
-@@ -1407,11 +1659,11 @@
+@@ -1407,11 +1662,11 @@
  {
      // Initialize the next region to a size corresponding to the estimated utilization degree. This
      // is not precise but should avoid some unnecessary reallocations for the new region:

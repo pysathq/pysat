@@ -1130,7 +1130,7 @@ diff -Naur solvers/maplecm/core/Solver.cc solvers/mcm/core/Solver.cc
          uint32_t age = conflicts - canceled[var(p)];
          if (age > 0){
              double decay = pow(0.95, age);
-@@ -1403,13 +1404,66 @@
+@@ -1403,13 +1404,69 @@
          }
  #endif
      }
@@ -1150,6 +1150,9 @@ diff -Naur solvers/maplecm/core/Solver.cc solvers/mcm/core/Solver.cc
 +
 +    if (!ok)
 +        return false;
++
++    // propagate from level 0, dropping a trail kept by a warm start
++    cancelUntil(0);
 +
 +    bool    st = true;
 +    int  level = decisionLevel();
@@ -1198,7 +1201,7 @@ diff -Naur solvers/maplecm/core/Solver.cc solvers/mcm/core/Solver.cc
  /*_________________________________________________________________________________________________
   |
   |  propagate : [void]  ->  [Clause*]
-@@ -1427,33 +1481,33 @@
+@@ -1427,33 +1484,33 @@
      int     num_props = 0;
      watches.cleanAll();
      watches_bin.cleanAll();
@@ -1240,7 +1243,7 @@ diff -Naur solvers/maplecm/core/Solver.cc solvers/mcm/core/Solver.cc
              // Make sure the false literal is data[1]:
              CRef     cr        = i->cref;
              Clause&  c         = ca[cr];
-@@ -1462,23 +1516,23 @@
+@@ -1462,23 +1519,23 @@
                  c[0] = c[1], c[1] = false_lit;
              assert(c[1] == false_lit);
              i++;
@@ -1270,7 +1273,7 @@ diff -Naur solvers/maplecm/core/Solver.cc solvers/mcm/core/Solver.cc
                  confl = cr;
                  qhead = trail.size();
                  // Copy the remaining watches:
-@@ -1486,16 +1540,18 @@
+@@ -1486,16 +1543,18 @@
                      *j++ = *i++;
              }else
                  uncheckedEnqueue(first, cr);
@@ -1292,7 +1295,7 @@ diff -Naur solvers/maplecm/core/Solver.cc solvers/mcm/core/Solver.cc
      return confl;
  }
  
-@@ -1516,24 +1572,25 @@
+@@ -1516,24 +1575,25 @@
  void Solver::reduceDB()
  {
      int     i, j;
@@ -1323,7 +1326,7 @@ diff -Naur solvers/maplecm/core/Solver.cc solvers/mcm/core/Solver.cc
      checkGarbage();
  }
  void Solver::reduceDB_Tier2()
-@@ -1541,15 +1598,16 @@
+@@ -1541,15 +1601,16 @@
      int i, j;
      for (i = j = 0; i < learnts_tier2.size(); i++){
          Clause& c = ca[learnts_tier2[i]];
@@ -1342,7 +1345,7 @@ diff -Naur solvers/maplecm/core/Solver.cc solvers/mcm/core/Solver.cc
      }
      learnts_tier2.shrink(i - j);
  }
-@@ -1575,11 +1633,12 @@
+@@ -1575,11 +1636,12 @@
      int i, j;
      for (i = j = 0; i < cs.size(); i++){
          Clause& c = ca[cs[i]];
@@ -1356,7 +1359,7 @@ diff -Naur solvers/maplecm/core/Solver.cc solvers/mcm/core/Solver.cc
      }
      cs.shrink(i - j);
  }
-@@ -1588,9 +1647,9 @@
+@@ -1588,9 +1650,9 @@
  {
      vec<Var> vs;
      for (Var v = 0; v < nVars(); v++)
@@ -1368,7 +1371,7 @@ diff -Naur solvers/maplecm/core/Solver.cc solvers/mcm/core/Solver.cc
      order_heap_CHB  .build(vs);
      order_heap_VSIDS.build(vs);
  }
-@@ -1607,25 +1666,25 @@
+@@ -1607,25 +1669,25 @@
  bool Solver::simplify()
  {
      assert(decisionLevel() == 0);
@@ -1401,7 +1404,7 @@ diff -Naur solvers/maplecm/core/Solver.cc solvers/mcm/core/Solver.cc
      return true;
  }
  
-@@ -1638,9 +1697,9 @@
+@@ -1638,9 +1700,9 @@
   |    Search for a model the specified number of conflicts.
   |
   |  Output:
@@ -1414,7 +1417,7 @@ diff -Naur solvers/maplecm/core/Solver.cc solvers/mcm/core/Solver.cc
   |________________________________________________________________________________________________@*/
  lbool Solver::search(int& nof_conflicts)
  {
-@@ -1650,44 +1709,44 @@
+@@ -1650,44 +1712,44 @@
      vec<Lit>    learnt_clause;
      bool        cached = false;
      starts++;
@@ -1469,7 +1472,7 @@ diff -Naur solvers/maplecm/core/Solver.cc solvers/mcm/core/Solver.cc
              if (learnt_clause.size() == 1){
                  uncheckedEnqueue(learnt_clause[0]);
              }else{
-@@ -1695,10 +1754,10 @@
+@@ -1695,10 +1757,10 @@
                  ca[cr].set_lbd(lbd);
                  if (lbd <= core_lbd_cut){
                      learnts_core.push(cr);
@@ -1482,7 +1485,7 @@ diff -Naur solvers/maplecm/core/Solver.cc solvers/mcm/core/Solver.cc
                      ca[cr].touched() = conflicts;
                  }else{
                      learnts_local.push(cr);
-@@ -1707,30 +1766,30 @@
+@@ -1707,30 +1769,30 @@
                  uncheckedEnqueue(learnt_clause[0], cr);
              }
              if (drup_file){
@@ -1519,7 +1522,7 @@ diff -Naur solvers/maplecm/core/Solver.cc solvers/mcm/core/Solver.cc
          }else{
              // NO CONFLICT
              bool restart = false;
-@@ -1740,51 +1799,51 @@
+@@ -1740,51 +1802,51 @@
                  restart = lbd_queue.full() && (lbd_queue.avg() * 0.8 > global_lbd_sum / conflicts_VSIDS);
                  cached = true;
              }
@@ -1585,7 +1588,7 @@ diff -Naur solvers/maplecm/core/Solver.cc solvers/mcm/core/Solver.cc
              // Increase decision level and enqueue 'next'
              newDecisionLevel();
              uncheckedEnqueue(next);
-@@ -1797,53 +1856,53 @@
+@@ -1797,53 +1859,53 @@
  {
      double  progress = 0;
      double  F = 1.0 / nVars();
@@ -1649,7 +1652,7 @@ diff -Naur solvers/maplecm/core/Solver.cc solvers/mcm/core/Solver.cc
  }
  
  #else
-@@ -1855,91 +1914,244 @@
+@@ -1855,91 +1917,244 @@
  // NOTE: assumptions passed in member-variable 'assumptions'.
  lbool Solver::solve_()
  {
@@ -1940,7 +1943,7 @@ diff -Naur solvers/maplecm/core/Solver.cc solvers/mcm/core/Solver.cc
  // Writing CNF to DIMACS:
  //
  // FIXME: this needs to be rewritten completely.
-@@ -1957,9 +2169,9 @@
+@@ -1957,9 +2172,9 @@
  void Solver::toDimacs(FILE* f, Clause& c, vec<Var>& map, Var& max)
  {
      if (satisfied(c)) return;
@@ -1952,7 +1955,7 @@ diff -Naur solvers/maplecm/core/Solver.cc solvers/mcm/core/Solver.cc
              fprintf(f, "%s%d ", sign(c[i]) ? "-" : "", mapVar(var(c[i]), map, max)+1);
      fprintf(f, "0\n");
  }
-@@ -1981,37 +2193,37 @@
+@@ -1981,37 +2196,37 @@
      if (!ok){
          fprintf(f, "p cnf 1 2\n1 0\n-1 0\n");
          return; }
@@ -2000,7 +2003,7 @@ diff -Naur solvers/maplecm/core/Solver.cc solvers/mcm/core/Solver.cc
      if (verbosity > 0)
          printf("c Wrote %d clauses with %d variables.\n", cnt, max);
  }
-@@ -2038,16 +2250,16 @@
+@@ -2038,16 +2253,16 @@
              for (int j = 0; j < ws_bin.size(); j++)
                  ca.reloc(ws_bin[j].cref, to);
          }
@@ -2020,7 +2023,7 @@ diff -Naur solvers/maplecm/core/Solver.cc solvers/mcm/core/Solver.cc
      // All learnt:
      //
      for (int i = 0; i < learnts_core.size(); i++)
-@@ -2056,7 +2268,7 @@
+@@ -2056,7 +2271,7 @@
          ca.reloc(learnts_tier2[i], to);
      for (int i = 0; i < learnts_local.size(); i++)
          ca.reloc(learnts_local[i], to);
@@ -2029,7 +2032,7 @@ diff -Naur solvers/maplecm/core/Solver.cc solvers/mcm/core/Solver.cc
      // All original:
      //
      int i, j;
-@@ -2065,14 +2277,14 @@
+@@ -2065,14 +2280,14 @@
              ca.reloc(clauses[i], to);
              clauses[j++] = clauses[i]; }
      clauses.shrink(i - j);
@@ -2046,7 +2049,7 @@ diff -Naur solvers/maplecm/core/Solver.cc solvers/mcm/core/Solver.cc
  //    printf("c **** garbage collection done ****\n");
  }
  
-@@ -2082,11 +2294,11 @@
+@@ -2082,11 +2297,11 @@
      // Initialize the next region to a size corresponding to the estimated utilization degree. This
      // is not precise but should avoid some unnecessary reallocations for the new region:
      ClauseAllocator to(ca.size() - ca.wasted());
