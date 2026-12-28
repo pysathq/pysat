@@ -346,8 +346,15 @@ class PBEnc(object):
 
         db = _pindakaas_db(top_id)
         try:
-            db.add_encoding(constr, encoder,
-                            conditions=[Lit(l) for l in conditionals], **options)
+            if conditionals:
+                cond = Lit(conditionals[0])
+                if len(conditionals) > 1:
+                    # a single literal must imply the constraint
+                    cond = db.new_var()
+                    db.add_clause([Lit(-l) for l in conditionals] + [cond])
+                constr = constr.implied_by(cond)
+
+            db.add_encoding(constr, encoder, **options)
         except pindakaas.Unsatisfiable:
             # the constraint cannot hold, so neither can all conditionals
             ret = _pindakaas_cnf(db, top_id, vpool=vpool)
