@@ -5832,6 +5832,17 @@ static PyObject *py_cadical300_isdeclit(PyObject *self, PyObject *args)
 #ifdef WITH_ERGO
 static thread_local bool pyergo_callback_failed = false;
 
+// The shim reports a solver that ran out of memory (or of clause references)
+// through its return value; as for the Minisat-family solvers, this becomes
+// a Python MemoryError.
+#define PYERGO_CHECK_OOM(res) \
+	if ((res) == ERGO_SHIM_NOMEM) { \
+		PyErr_Format(PyExc_MemoryError, \
+			"Solver ran out of addressable memory (%s)", \
+			ergo_shim_nomem_msg()); \
+		return NULL; \
+	}
+
 //
 //=============================================================================
 static inline bool ergo_iterate(PyObject *obj, vector<int>& v, int& max_var)
@@ -5926,6 +5937,7 @@ static PyObject *py_ergo_add_cl(PyObject *self, PyObject *args)
 		return NULL;
 
 	int res = ergo_shim_add_cl(s, c.empty() ? NULL : &c[0], (int)c.size(), max_var);
+	PYERGO_CHECK_OOM(res);
 
 	PyObject *ret = PyBool_FromLong((long)res);
 	return ret;
@@ -5955,6 +5967,7 @@ static PyObject *py_ergo_solve(PyObject *self, PyObject *args)
 		sig_save = PyOS_setsig(SIGINT, sigint_handler);
 
 		if (setjmp(env) != 0) {
+			ergo_shim_untrap();
 			PyErr_SetString(SATError, "Caught keyboard interrupt");
 			return NULL;
 		}
@@ -5965,6 +5978,8 @@ static PyObject *py_ergo_solve(PyObject *self, PyObject *args)
 
 	if (main_thread)
 		PyOS_setsig(SIGINT, sig_save);
+
+	PYERGO_CHECK_OOM(res);
 
 	if (pyergo_callback_failed || PyErr_Occurred())
 		return NULL;
@@ -6009,6 +6024,7 @@ static PyObject *py_ergo_solve_lim(PyObject *self, PyObject *args)
 			sig_save = PyOS_setsig(SIGINT, sigint_handler);
 
 			if (setjmp(env) != 0) {
+				ergo_shim_untrap();
 				PyErr_SetString(SATError, "Caught keyboard interrupt");
 				return NULL;
 			}
@@ -6024,6 +6040,8 @@ static PyObject *py_ergo_solve_lim(PyObject *self, PyObject *args)
 		res = ergo_shim_solve_lim(s, a.empty() ? NULL : &a[0], (int)a.size());
 		Py_END_ALLOW_THREADS
 	}
+
+	PYERGO_CHECK_OOM(res);
 
 	if (pyergo_callback_failed || PyErr_Occurred())
 		return NULL;
@@ -6060,6 +6078,7 @@ static PyObject *py_ergo_propagate(PyObject *self, PyObject *args)
 		sig_save = PyOS_setsig(SIGINT, sigint_handler);
 
 		if (setjmp(env) != 0) {
+			ergo_shim_untrap();
 			PyErr_SetString(SATError, "Caught keyboard interrupt");
 			return NULL;
 		}
@@ -6073,6 +6092,8 @@ static PyObject *py_ergo_propagate(PyObject *self, PyObject *args)
 
 	if (main_thread)
 		PyOS_setsig(SIGINT, sig_save);
+
+	PYERGO_CHECK_OOM(res);  // nothing was returned in prop
 
 	if (pyergo_callback_failed || PyErr_Occurred()) {
 		free(prop);
@@ -6125,7 +6146,9 @@ static PyObject *py_ergo_setphases(PyObject *self, PyObject *args)
 	if (pyiter_to_vector(p_obj, p, max_var) == false)
 		return NULL;
 
-	ergo_shim_setphases(s, p.empty() ? NULL : &p[0], (int)p.size(), hard != 0);
+	int res = ergo_shim_setphases(s, p.empty() ? NULL : &p[0], (int)p.size(),
+			hard != 0);
+	PYERGO_CHECK_OOM(res);
 
 	Py_RETURN_NONE;
 }
@@ -6409,13 +6432,17 @@ static ERGO_OPTS(int) ergo_opts_i[] = {
 	{ "restart-first",   ergo_shim_set_restart_first   },
 	{ "min-learnts",     ergo_shim_set_min_learnts     },
 	{ "ccmin-mode",      ergo_shim_set_ccmin_mode      },
-	{ "phase-saving",    ergo_shim_set_phase_saving    }
+	{ "phase-saving",    ergo_shim_set_phase_saving    },
+	{ "lbd-assump",      ergo_shim_set_lbd_assump      }
 };
 
 static ERGO_OPTS(bool) ergo_opts_b[] = {
 	{ "keep-bin",        ergo_shim_set_keep_bin        },
 	{ "lcm",             ergo_shim_set_lcm             },
-	{ "glucose-bump",    ergo_shim_set_glucose_bump    }
+	{ "keep-active",     ergo_shim_set_keep_active     },
+	{ "force-unsat",     ergo_shim_set_force_unsat     },
+	{ "glucose-bump",    ergo_shim_set_glucose_bump    },
+	{ "chrono",          ergo_shim_set_chrono          }
 };
 
 static ERGO_OPTS(int64_t) ergo_opts_l[] = {
@@ -6501,8 +6528,9 @@ static PyObject *py_ergo_setacts(PyObject *self, PyObject *args)
 	if (!pydict_to_acts(a_obj, vars, acts, max_var))
 		return NULL;
 
-	ergo_shim_setacts(s, vars.empty() ? NULL : &vars[0],
-	                     acts.empty() ? NULL : &acts[0], (int)vars.size());
+	int res = ergo_shim_setacts(s, vars.empty() ? NULL : &vars[0],
+	                               acts.empty() ? NULL : &acts[0], (int)vars.size());
+	PYERGO_CHECK_OOM(res);
 
 	Py_RETURN_NONE;
 }

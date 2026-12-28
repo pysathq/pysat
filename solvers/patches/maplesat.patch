@@ -297,7 +297,7 @@ diff -Naur solvers/maplesat/core/Solver.cc solvers/maple/core/Solver.cc
      Var x = var(p);
  
      picked[x] = conflicts;
-@@ -620,14 +622,67 @@
+@@ -620,14 +622,70 @@
  }
  
  
@@ -309,6 +309,9 @@ diff -Naur solvers/maplesat/core/Solver.cc solvers/maple/core/Solver.cc
 +
 +    if (!ok)
 +        return false;
++
++    // propagate from level 0, dropping a trail kept by a warm start
++    cancelUntil(0);
 +
 +    bool    st = true;
 +    int  level = decisionLevel();
@@ -367,7 +370,7 @@ diff -Naur solvers/maplesat/core/Solver.cc solvers/maple/core/Solver.cc
  |    Post-conditions:
  |      * the propagation queue is empty, even if there was a conflict.
  |________________________________________________________________________________________________@*/
-@@ -647,21 +702,21 @@
+@@ -647,21 +705,21 @@
          vec<Watcher>& ws_bin = watches_bin[p];  // Propagate binary clauses first.
          for (int k = 0; k < ws_bin.size(); k++){
              Lit the_other = ws_bin[k].blocker;
@@ -393,7 +396,7 @@ diff -Naur solvers/maplesat/core/Solver.cc solvers/maple/core/Solver.cc
                  *j++ = *i++; continue; }
  
              // Make sure the false literal is data[1]:
-@@ -676,19 +731,19 @@
+@@ -676,19 +734,19 @@
              // If 0th watch is true, then clause is already satisfied.
              Lit     first = c[0];
              Watcher w     = Watcher(cr, first);
@@ -416,7 +419,7 @@ diff -Naur solvers/maplesat/core/Solver.cc solvers/maple/core/Solver.cc
                  confl = cr;
                  qhead = trail.size();
                  // Copy the remaining watches:
-@@ -702,9 +757,11 @@
+@@ -702,9 +760,11 @@
          ws.shrink(i - j);
      }
  
@@ -428,7 +431,7 @@ diff -Naur solvers/maplesat/core/Solver.cc solvers/maple/core/Solver.cc
  
      return confl;
  }
-@@ -713,12 +770,12 @@
+@@ -713,12 +773,12 @@
  /*_________________________________________________________________________________________________
  |
  |  reduceDB : ()  ->  [void]
@@ -443,7 +446,7 @@ diff -Naur solvers/maplesat/core/Solver.cc solvers/maple/core/Solver.cc
      ClauseAllocator& ca;
      reduceDB_lt(ClauseAllocator& ca_) : ca(ca_) {}
      bool operator () (CRef x, CRef y) const { return ca[x].activity() < ca[y].activity(); }
-@@ -726,7 +783,7 @@
+@@ -726,7 +786,7 @@
  void Solver::reduceDB()
  {
      int     i, j;
@@ -452,7 +455,7 @@ diff -Naur solvers/maplesat/core/Solver.cc solvers/maple/core/Solver.cc
      //local_learnts_dirty = false;
  
      sort(learnts_local, reduceDB_lt(ca));
-@@ -734,13 +791,14 @@
+@@ -734,13 +794,14 @@
      int limit = learnts_local.size() / 2;
      for (i = j = 0; i < learnts_local.size(); i++){
          Clause& c = ca[learnts_local[i]];
@@ -468,7 +471,7 @@ diff -Naur solvers/maplesat/core/Solver.cc solvers/maple/core/Solver.cc
      }
      learnts_local.shrink(i - j);
  
-@@ -751,15 +809,16 @@
+@@ -751,15 +812,16 @@
      int i, j;
      for (i = j = 0; i < learnts_tier2.size(); i++){
          Clause& c = ca[learnts_tier2[i]];
@@ -487,7 +490,7 @@ diff -Naur solvers/maplesat/core/Solver.cc solvers/maple/core/Solver.cc
      }
      learnts_tier2.shrink(i - j);
  }
-@@ -782,7 +841,7 @@
+@@ -782,7 +844,7 @@
  {
      vec<Var> vs;
      for (Var v = 0; v < nVars(); v++)
@@ -496,7 +499,7 @@ diff -Naur solvers/maplesat/core/Solver.cc solvers/maple/core/Solver.cc
              vs.push(v);
  
      order_heap_no_r  .build(vs);
-@@ -793,7 +852,7 @@
+@@ -793,7 +855,7 @@
  /*_________________________________________________________________________________________________
  |
  |  simplify : [void]  ->  [bool]
@@ -505,7 +508,7 @@ diff -Naur solvers/maplesat/core/Solver.cc solvers/maple/core/Solver.cc
  |  Description:
  |    Simplify the clause database according to the current top-level assigment. Currently, the only
  |    thing done here is the removal of satisfied clauses, but more things can be put here.
-@@ -809,9 +868,9 @@
+@@ -809,9 +871,9 @@
          return true;
  
      // Remove satisfied clauses:
@@ -518,7 +521,7 @@ diff -Naur solvers/maplesat/core/Solver.cc solvers/maple/core/Solver.cc
      if (remove_satisfied)        // Can be turned off.
          removeSatisfied(clauses);
  
-@@ -834,9 +893,9 @@
+@@ -834,9 +896,9 @@
      assert(ca[cr].size() >= 2);
  
      Clause& c = ca[cr];
@@ -530,7 +533,7 @@ diff -Naur solvers/maplesat/core/Solver.cc solvers/maple/core/Solver.cc
              binDRUP('d', add_oc, drup_file); // 'add_oc' not 'c'.
  #else
              for (int i = 0; i < add_oc.size(); i++)
-@@ -845,15 +904,16 @@
+@@ -845,15 +907,16 @@
  #endif
          }else
              printf("c Bug: removeClauseHack(). I don't expect this to happen.\n");
@@ -549,7 +552,7 @@ diff -Naur solvers/maplesat/core/Solver.cc solvers/maple/core/Solver.cc
      ca.free(cr);
  }
  
-@@ -872,10 +932,10 @@
+@@ -872,10 +935,10 @@
  
          // Remove false literals at the same time.
          for (k = l = 0; k < c.size(); k++)
@@ -562,7 +565,7 @@ diff -Naur solvers/maplesat/core/Solver.cc solvers/maple/core/Solver.cc
                  c[l++] = c[k];
          assert(1 < l && l <= k);
  
-@@ -888,13 +948,13 @@
+@@ -888,13 +951,13 @@
              int m = c.mark();
              CRef cr = ca.alloc(add_tmp, learnt); // Caution! 'alloc' may invalidate the 'c' reference.
              if (learnt){
@@ -579,7 +582,7 @@ diff -Naur solvers/maplesat/core/Solver.cc solvers/maple/core/Solver.cc
                  binDRUP('a', add_tmp, drup_file);
  #else
                  for (int i = 0; i < add_tmp.size(); i++)
-@@ -914,7 +974,7 @@
+@@ -914,7 +977,7 @@
          else            clauses_literals -= (k - l);
  
          if (drup_file && k != l){
@@ -588,7 +591,7 @@ diff -Naur solvers/maplesat/core/Solver.cc solvers/maple/core/Solver.cc
              binDRUP('a', c, drup_file);
              binDRUP('d', add_oc, drup_file);
  #else
-@@ -938,14 +998,14 @@
+@@ -938,14 +1001,14 @@
  /*_________________________________________________________________________________________________
  |
  |  search : (nof_conflicts : int) (params : const SearchParams&)  ->  [lbool]
@@ -609,7 +612,7 @@ diff -Naur solvers/maplesat/core/Solver.cc solvers/maple/core/Solver.cc
  |________________________________________________________________________________________________@*/
  lbool Solver::search(int& nof_conflicts)
  {
-@@ -964,7 +1024,7 @@
+@@ -964,7 +1027,7 @@
  
              conflicts++; nof_conflicts--;
              if (conflicts == 100000 && learnts_core.size() < 100) core_lbd_cut = 5;
@@ -618,7 +621,7 @@ diff -Naur solvers/maplesat/core/Solver.cc solvers/maple/core/Solver.cc
  
              learnt_clause.clear();
              analyze(confl, learnt_clause, backtrack_level, lbd);
-@@ -984,10 +1044,10 @@
+@@ -984,10 +1047,10 @@
                  ca[cr].set_lbd(lbd);
                  if (lbd <= core_lbd_cut){
                      learnts_core.push(cr);
@@ -631,7 +634,7 @@ diff -Naur solvers/maplesat/core/Solver.cc solvers/maple/core/Solver.cc
                      ca[cr].touched() = conflicts;
                  }else{
                      learnts_local.push(cr);
-@@ -996,7 +1056,7 @@
+@@ -996,7 +1059,7 @@
                  uncheckedEnqueue(learnt_clause[0], cr);
              }
              if (drup_file){
@@ -640,7 +643,7 @@ diff -Naur solvers/maplesat/core/Solver.cc solvers/maple/core/Solver.cc
                  binDRUP('a', learnt_clause, drup_file);
  #else
                  for (int i = 0; i < learnt_clause.size(); i++)
-@@ -1013,9 +1073,9 @@
+@@ -1013,9 +1076,9 @@
                  max_learnts             *= learntsize_inc;
  
                  if (verbosity >= 1)
@@ -653,7 +656,7 @@ diff -Naur solvers/maplesat/core/Solver.cc solvers/maple/core/Solver.cc
                             (int)max_learnts, nLearnts(), (double)learnts_literals/nLearnts(), progressEstimate()*100);
              }*/
  
-@@ -1029,16 +1089,16 @@
+@@ -1029,16 +1092,16 @@
                  restart = lbd_queue.full() && (lbd_queue.avg() * K > global_lbd_sum / conflicts_glue);
                  cached = true;
              }
@@ -673,7 +676,7 @@ diff -Naur solvers/maplesat/core/Solver.cc solvers/maple/core/Solver.cc
  
              if (conflicts >= next_T2_reduce){
                  next_T2_reduce = conflicts + 10000;
-@@ -1048,29 +1108,29 @@
+@@ -1048,29 +1111,29 @@
                  reduceDB(); }
  
              Lit next = lit_Undef;
@@ -709,7 +712,7 @@ diff -Naur solvers/maplesat/core/Solver.cc solvers/maple/core/Solver.cc
              }
  
              // Increase decision level and enqueue 'next'
-@@ -1107,35 +1167,35 @@
+@@ -1107,35 +1170,35 @@
  
   */
  
@@ -759,7 +762,7 @@ diff -Naur solvers/maplesat/core/Solver.cc solvers/maple/core/Solver.cc
  
      if (verbosity >= 1){
          printf("c ============================[ Search Statistics ]==============================\n");
-@@ -1148,47 +1208,194 @@
+@@ -1148,47 +1211,194 @@
  
      glucose_restart = true;
      int init = 10000;
@@ -974,7 +977,7 @@ diff -Naur solvers/maplesat/core/Solver.cc solvers/maple/core/Solver.cc
  // FIXME: this needs to be rewritten completely.
  
  static Var mapVar(Var x, vec<Var>& map, Var& max)
-@@ -1206,7 +1413,7 @@
+@@ -1206,7 +1416,7 @@
      if (satisfied(c)) return;
  
      for (int i = 0; i < c.size(); i++)
@@ -983,7 +986,7 @@ diff -Naur solvers/maplesat/core/Solver.cc solvers/maple/core/Solver.cc
              fprintf(f, "%s%d ", sign(c[i]) ? "-" : "", mapVar(var(c[i]), map, max)+1);
      fprintf(f, "0\n");
  }
-@@ -1237,12 +1444,12 @@
+@@ -1237,12 +1447,12 @@
      for (int i = 0; i < clauses.size(); i++)
          if (!satisfied(ca[clauses[i]]))
              cnt++;
@@ -998,7 +1001,7 @@ diff -Naur solvers/maplesat/core/Solver.cc solvers/maple/core/Solver.cc
                      mapVar(var(c[j]), map, max);
          }
  
-@@ -1252,7 +1459,7 @@
+@@ -1252,7 +1462,7 @@
      fprintf(f, "p cnf %d %d\n", max, cnt);
  
      for (int i = 0; i < assumptions.size(); i++){
@@ -1007,7 +1010,7 @@ diff -Naur solvers/maplesat/core/Solver.cc solvers/maple/core/Solver.cc
          fprintf(f, "%s%d 0\n", sign(assumptions[i]) ? "-" : "", mapVar(var(assumptions[i]), map, max)+1);
      }
  
-@@ -1319,11 +1526,11 @@
+@@ -1319,11 +1529,11 @@
  {
      // Initialize the next region to a size corresponding to the estimated utilization degree. This
      // is not precise but should avoid some unnecessary reallocations for the new region:
@@ -1021,7 +1024,7 @@ diff -Naur solvers/maplesat/core/Solver.cc solvers/maple/core/Solver.cc
                 ca.size()*ClauseAllocator::Unit_Size, to.size()*ClauseAllocator::Unit_Size);
      to.moveTo(ca);
  }
-@@ -1356,7 +1563,7 @@
+@@ -1356,7 +1566,7 @@
          int first = l;
          do{
              Lit p = toLit(l);
@@ -1030,7 +1033,7 @@ diff -Naur solvers/maplesat/core/Solver.cc solvers/maple/core/Solver.cc
                      (!roots_only || isRoot(p, use_bin_learnts)) &&
                      implExistsByBin(p, use_bin_learnts)){
                  stamp_time = stamp(p, stamp_time, use_bin_learnts);
-@@ -1377,7 +1584,7 @@
+@@ -1377,7 +1587,7 @@
  
  int Solver::stamp(Lit p, int stamp_time, bool use_bin_learnts)
  {
@@ -1039,7 +1042,7 @@ diff -Naur solvers/maplesat/core/Solver.cc solvers/maple/core/Solver.cc
      assert(rec_stack.size() == 0 && scc.size() == 0);
  
      int start_stamp = 0;
-@@ -1414,7 +1621,7 @@
+@@ -1414,7 +1624,7 @@
                  for (int k = 0; k < ws.size(); k++){
                      Lit the_other = ws[k].blocker;
  
@@ -1048,7 +1051,7 @@ diff -Naur solvers/maplesat/core/Solver.cc solvers/maple/core/Solver.cc
                       && !seen[toInt(the_other)]
                       && undiscovered == !discovered[toInt(the_other)])
  //                     && (use_bin_learnts || !ca[ws[k].cref].learnt()))
-@@ -1450,8 +1657,8 @@
+@@ -1450,8 +1660,8 @@
                       failed = parent[toInt(failed)])
                      assert(failed != lit_Undef);
  
@@ -1059,7 +1062,7 @@ diff -Naur solvers/maplesat/core/Solver.cc solvers/maple/core/Solver.cc
                      assert(add_tmp.size() == 0);
                      add_tmp.push(~failed);
                      binDRUP('a', add_tmp, drup_file);
-@@ -1501,14 +1708,14 @@
+@@ -1501,14 +1711,14 @@
  }
  
  bool Solver::implExistsByBin(Lit p, bool use_bin_learnts) const {

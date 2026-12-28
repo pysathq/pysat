@@ -224,7 +224,7 @@ diff -Naur solvers/glucose421/core/Solver.cc solvers/g421/core/Solver.cc
      assigns[var(p)] = lbool(!sign(p));
      vardata[var(p)] = mkVarData(from, decisionLevel());
      trail.push_(p);
-@@ -962,7 +964,59 @@
+@@ -962,7 +964,62 @@
      return;
  }
  
@@ -236,6 +236,9 @@ diff -Naur solvers/glucose421/core/Solver.cc solvers/g421/core/Solver.cc
  
 +    if (!ok)
 +        return false;
++
++    // propagate from level 0, dropping a trail kept by a warm start
++    cancelUntil(0);
 +
 +    bool    st = true;
 +    int  level = decisionLevel();
@@ -284,7 +287,7 @@ diff -Naur solvers/glucose421/core/Solver.cc solvers/g421/core/Solver.cc
  /*_________________________________________________________________________________________________
  |
  |  propagate : [void]  ->  [Clause*]
-@@ -993,11 +1047,11 @@
+@@ -993,11 +1050,11 @@
  
              Lit imp = wbin[k].blocker;
  
@@ -298,7 +301,7 @@ diff -Naur solvers/glucose421/core/Solver.cc solvers/g421/core/Solver.cc
                  uncheckedEnqueue(imp, wbin[k].cref);
              }
          }
-@@ -1006,7 +1060,7 @@
+@@ -1006,7 +1063,7 @@
          for(i = j = (Watcher *) ws, end = i + ws.size(); i != end;) {
              // Try to avoid inspecting the clause:
              Lit blocker = i->blocker;
@@ -307,7 +310,7 @@ diff -Naur solvers/glucose421/core/Solver.cc solvers/g421/core/Solver.cc
                  *j++ = *i++;
                  continue;
              }
-@@ -1024,7 +1078,7 @@
+@@ -1024,7 +1081,7 @@
              // If 0th watch is true, then clause is already satisfied.
              Lit first = c[0];
              Watcher w = Watcher(cr, first);
@@ -316,7 +319,7 @@ diff -Naur solvers/glucose421/core/Solver.cc solvers/g421/core/Solver.cc
  
                  *j++ = w;
                  continue;
-@@ -1034,14 +1088,14 @@
+@@ -1034,14 +1091,14 @@
                int choosenPos = -1;
                for (int k = 2; k < c.size(); k++) {
  
@@ -333,7 +336,7 @@ diff -Naur solvers/glucose421/core/Solver.cc solvers/g421/core/Solver.cc
                    break;
                  }
                }
-@@ -1056,7 +1110,7 @@
+@@ -1056,7 +1113,7 @@
  #endif
              for(int k = 2; k < c.size(); k++) {
  
@@ -342,7 +345,7 @@ diff -Naur solvers/glucose421/core/Solver.cc solvers/g421/core/Solver.cc
                      c[1] = c[k];
                      c[k] = false_lit;
                      watches[~c[1]].push(w);
-@@ -1068,7 +1122,7 @@
+@@ -1068,7 +1125,7 @@
  #endif
              // Did not find watch -- clause is unit under assignment:
              *j++ = w;
@@ -351,7 +354,7 @@ diff -Naur solvers/glucose421/core/Solver.cc solvers/g421/core/Solver.cc
                  confl = cr;
                  qhead = trail.size();
                  // Copy the remaining watches:
-@@ -1116,7 +1170,7 @@
+@@ -1116,7 +1173,7 @@
      for(i = j = (Watcher *) ws, end = i + ws.size(); i != end;) {
          // Try to avoid inspecting the clause:
          Lit blocker = i->blocker;
@@ -360,7 +363,7 @@ diff -Naur solvers/glucose421/core/Solver.cc solvers/g421/core/Solver.cc
              *j++ = *i++;
              continue;
          }
-@@ -1133,7 +1187,7 @@
+@@ -1133,7 +1190,7 @@
          i++;
          Watcher w = Watcher(cr, c[0]);
          for(int k = 1; k < c.size(); k++) {
@@ -369,7 +372,7 @@ diff -Naur solvers/glucose421/core/Solver.cc solvers/g421/core/Solver.cc
                  c[0] = c[k];
                  c[k] = false_lit;
                  unaryWatches[~c[0]].push(w);
-@@ -1158,7 +1212,7 @@
+@@ -1158,7 +1215,7 @@
              int maxlevel = -1;
              int index = -1;
              for(int k = 1; k < c.size(); k++) {
@@ -378,7 +381,7 @@ diff -Naur solvers/glucose421/core/Solver.cc solvers/g421/core/Solver.cc
                  assert(level(var(c[k])) <= level(var(c[0])));
                  if(level(var(c[k])) > maxlevel) {
                      index = k;
-@@ -1267,7 +1321,7 @@
+@@ -1267,7 +1324,7 @@
  void Solver::rebuildOrderHeap() {
      vec <Var> vs;
      for(Var v = 0; v < nVars(); v++)
@@ -387,7 +390,7 @@ diff -Naur solvers/glucose421/core/Solver.cc solvers/g421/core/Solver.cc
              vs.push(v);
      order_heap.build(vs);
  
-@@ -1317,8 +1371,8 @@
+@@ -1317,8 +1374,8 @@
  void Solver::adaptSolver() {
      bool adjusted = false;
      bool reinit = false;
@@ -398,7 +401,7 @@ diff -Naur solvers/glucose421/core/Solver.cc solvers/g421/core/Solver.cc
      /*printf("c key successive Conflicts       : %" PRIu64"\n",stats[noDecisionConflict]);
      printf("c nb unary clauses learnt        : %" PRIu64"\n",stats[nbUn]);
      printf("c key avg dec per conflicts      : %.2f\n", (float)decisions / (float)conflicts);
-@@ -1329,7 +1383,7 @@
+@@ -1329,7 +1386,7 @@
          coLBDBound = 4;
          glureduce = true;
          adjusted = true;
@@ -407,7 +410,7 @@ diff -Naur solvers/glucose421/core/Solver.cc solvers/g421/core/Solver.cc
          reinit = true;
          firstReduceDB = 2000;
          nbclausesbeforereduce = firstReduceDB;
-@@ -1343,10 +1397,10 @@
+@@ -1343,10 +1400,10 @@
          var_decay = 0.999;
          max_var_decay = 0.999;
          adjusted = true;
@@ -420,7 +423,7 @@ diff -Naur solvers/glucose421/core/Solver.cc solvers/g421/core/Solver.cc
          chanseokStrategy = true;
          glureduce = true;
          coLBDBound = 3;
-@@ -1360,12 +1414,12 @@
+@@ -1360,12 +1417,12 @@
          var_decay = 0.91;
          max_var_decay = 0.91;
          adjusted = true;
@@ -436,7 +439,7 @@ diff -Naur solvers/glucose421/core/Solver.cc solvers/g421/core/Solver.cc
      if(adjusted) { // Let's reinitialize the glucose restart strategy counters
          lbdQueue.fastclear();
          sumLBD = 0;
-@@ -1386,7 +1440,7 @@
+@@ -1386,7 +1443,7 @@
              }
          }
          learnts.shrink(i - j);
@@ -445,7 +448,7 @@ diff -Naur solvers/glucose421/core/Solver.cc solvers/g421/core/Solver.cc
      }
  
      if(reinit) {
-@@ -1405,7 +1459,7 @@
+@@ -1405,7 +1462,7 @@
  }
  printf("c reinitialization of all variables activity/phase/learnt clauses.\n");
  */
@@ -454,7 +457,7 @@ diff -Naur solvers/glucose421/core/Solver.cc solvers/g421/core/Solver.cc
      }
  
  }
-@@ -1442,7 +1496,7 @@
+@@ -1442,7 +1499,7 @@
          //printf("nbClauses : %d, nbLearnts : %d\n", clauses.size(), learnts.size());
          if (!simplifyAll())
          {
@@ -463,7 +466,7 @@ diff -Naur solvers/glucose421/core/Solver.cc solvers/g421/core/Solver.cc
          }
          performLCM = 0;
      }
-@@ -1453,7 +1507,7 @@
+@@ -1453,7 +1510,7 @@
              parallelImportUnaryClauses();
  
              if(parallelImportClauses())
@@ -472,7 +475,7 @@ diff -Naur solvers/glucose421/core/Solver.cc solvers/g421/core/Solver.cc
  
          }
          CRef confl = propagate();
-@@ -1461,7 +1515,7 @@
+@@ -1461,7 +1518,7 @@
          if(confl != CRef_Undef) {
              newDescent = false;
              if(parallelJobIsFinished())
@@ -481,7 +484,7 @@ diff -Naur solvers/glucose421/core/Solver.cc solvers/g421/core/Solver.cc
  
              if(!aDecisionWasMade)
                  stats[noDecisionConflict]++;
-@@ -1483,14 +1537,14 @@
+@@ -1483,14 +1540,14 @@
                         (int) stats[nbReduceDB], nLearnts(), (int) stats[nbDL2], (int) stats[nbRemovedClauses], progressEstimate() * 100);
              }
              if(decisionLevel() == 0) {
@@ -498,7 +501,7 @@ diff -Naur solvers/glucose421/core/Solver.cc solvers/g421/core/Solver.cc
              }
  
              trailQueue.push(trail.size());
-@@ -1573,13 +1627,13 @@
+@@ -1573,13 +1630,13 @@
                  }
  
                  cancelUntil(bt);
@@ -514,7 +517,7 @@ diff -Naur solvers/glucose421/core/Solver.cc solvers/g421/core/Solver.cc
              }
              // Perform clause database reduction !
              if((chanseokStrategy && !glureduce && learnts.size() > firstReduceDB) ||
-@@ -1599,12 +1653,12 @@
+@@ -1599,12 +1656,12 @@
              while(decisionLevel() < assumptions.size()) {
                  // Perform user provided assumption:
                  Lit p = assumptions[decisionLevel()];
@@ -530,7 +533,7 @@ diff -Naur solvers/glucose421/core/Solver.cc solvers/g421/core/Solver.cc
                  } else {
                      next = p;
                      break;
-@@ -1616,9 +1670,9 @@
+@@ -1616,9 +1673,9 @@
                  decisions++;
                  next = pickBranchLit();
                  if(next == lit_Undef) {
@@ -542,7 +545,7 @@ diff -Naur solvers/glucose421/core/Solver.cc solvers/g421/core/Solver.cc
                  }
              }
  
-@@ -1713,13 +1767,16 @@
+@@ -1713,13 +1770,16 @@
  
      model.clear();
      conflict.clear();
@@ -561,7 +564,7 @@ diff -Naur solvers/glucose421/core/Solver.cc solvers/g421/core/Solver.cc
      if(!incremental && verbosity >= 1) {
          printf("c ========================================[ MAGIC CONSTANTS ]==============================================\n");
          printf("c | Constants are supposed to work well together :-)                                                      |\n");
-@@ -1757,7 +1814,7 @@
+@@ -1757,7 +1817,7 @@
  
      // Search:
      int curr_restarts = 0;
@@ -570,7 +573,7 @@ diff -Naur solvers/glucose421/core/Solver.cc solvers/g421/core/Solver.cc
          status = search(
                  luby_restart ? luby(restart_inc, curr_restarts) * luby_restart_factor : 0); // the parameter is useless in glucose, kept to allow modifications
  
-@@ -1769,7 +1826,7 @@
+@@ -1769,7 +1829,7 @@
          printf("c =========================================================================================================\n");
  
      if(certifiedUNSAT) { // Want certified output
@@ -579,7 +582,7 @@ diff -Naur solvers/glucose421/core/Solver.cc solvers/g421/core/Solver.cc
              if(vbyte) {
                  write_char('a');
                  write_lit(0);
-@@ -1778,27 +1835,27 @@
+@@ -1778,27 +1838,27 @@
                  fprintf(certifiedOutput, "0\n");
              }
          }
@@ -615,7 +618,7 @@ diff -Naur solvers/glucose421/core/Solver.cc solvers/g421/core/Solver.cc
          nbUnsatCalls++;
          totalTime4Unsat += (finalTime - curTime);
      }
-@@ -1808,11 +1865,185 @@
+@@ -1808,11 +1868,185 @@
  
  }
  
@@ -801,7 +804,7 @@ diff -Naur solvers/glucose421/core/Solver.cc solvers/g421/core/Solver.cc
  // Writing CNF to DIMACS:
  //
  // FIXME: this needs to be rewritten completely.
-@@ -1830,7 +2061,7 @@
+@@ -1830,7 +2064,7 @@
      if(satisfied(c)) return;
  
      for(int i = 0; i < c.size(); i++)
@@ -810,7 +813,7 @@ diff -Naur solvers/glucose421/core/Solver.cc solvers/g421/core/Solver.cc
              fprintf(f, "%s%d ", sign(c[i]) ? "-" : "", mapVar(var(c[i]), map, max) + 1);
      fprintf(f, "0\n");
  }
-@@ -1866,7 +2097,7 @@
+@@ -1866,7 +2100,7 @@
          if(!satisfied(ca[clauses[i]])) {
              Clause &c = ca[clauses[i]];
              for(int j = 0; j < c.size(); j++)
@@ -819,7 +822,7 @@ diff -Naur solvers/glucose421/core/Solver.cc solvers/g421/core/Solver.cc
                      mapVar(var(c[j]), map, max);
          }
  
-@@ -1876,7 +2107,7 @@
+@@ -1876,7 +2110,7 @@
      fprintf(f, "p cnf %d %d\n", max, cnt);
  
      for(int i = 0; i < assumptions.size(); i++) {
