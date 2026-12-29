@@ -366,6 +366,49 @@ Both options (i.e. via ``pip`` or ``setup.py``) are supposed to download
 and compile all the supported SAT solvers as well as prepare the
 installation of PySAT.
 
+Testing
+-------
+
+PySAT's test suite lives in the ``tests/`` directory at the repository root.
+Each test module is named ``test_<topic>.py`` and contains plain ``pytest``
+test functions (not ``unittest.TestCase`` classes); a test is any function
+whose name starts with ``test_``. Shared fixtures and collection hooks are
+defined in ``tests/conftest.py`` (for example, tests whose node id contains
+``ergo`` are automatically skipped on platforms where the Ergo solver is not
+built).
+
+To run the tests you first need an installed copy of PySAT, including its
+compiled C/C++ extensions. From a clean checkout this is typically:
+
+::
+
+    $ pip install -r requirements.txt
+    $ pip install pytest
+    $ python setup.py install
+
+Then, from the repository root, run the whole suite exactly as the project's
+continuous integration does:
+
+::
+
+    $ PYTHONHASHSEED=0 pytest -v
+
+To run a single test module or a single test function, pass its path (and,
+optionally, node id) to ``pytest``:
+
+::
+
+    $ PYTHONHASHSEED=0 pytest -v tests/test_idpool.py
+    $ PYTHONHASHSEED=0 pytest -v tests/test_idpool.py::test_idpool_neg
+
+When adding tests for new code, create a new ``tests/test_<topic>.py`` module
+(or extend an existing one), import the relevant PySAT modules and write
+``test_*`` functions using plain ``assert`` statements. Keep test names
+descriptive and avoid relying on solver-specific features that may not be
+available on every platform; tests that genuinely require Ergo will be skipped
+automatically where appropriate.
+
+
 Citation
 --------
 
