@@ -38,3 +38,47 @@ def test_solvers():
             assert proof, 'empty proof reported by {0}'.format(name)
             assert '0' in [line.strip() for line in proof], \
                     'truncated proof of {0}, no empty clause derived'.format(name)
+
+
+def refuted(clauses, lemma):
+    """
+        Check that unit propagation refutes the negation of a lemma.
+    """
+
+    true, size = set(-l for l in lemma), -1
+
+    while size != len(true):
+        size = len(true)
+
+        for clause in clauses:
+            if true.isdisjoint(clause):
+                left = set(l for l in clause if -l not in true)
+
+                if not left:
+                    return True
+                elif len(left) == 1:
+                    true.update(left)
+
+    return False
+
+
+def test_lemmas():
+    cnf = PHP(4)
+
+    for name in solvers:
+        with Solver(name=name, bootstrap_with=cnf, with_proof=True) as solver:
+            assert solver.solve() == False, 'wrong status of {0}'.format(name)
+            proof = solver.get_proof()
+
+        clauses = list(cnf.clauses)
+
+        for line in proof:
+            # deletion information can be ignored: a lemma
+            # still follows if some extra clauses are kept
+            if line.startswith('d'):
+                continue
+
+            lemma = [int(l) for l in line.split()[:-1]]
+            assert refuted(clauses, lemma), \
+                    'wrong lemma in the proof of {0}: {1}'.format(name, line)
+            clauses.append(lemma)

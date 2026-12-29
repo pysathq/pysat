@@ -94,7 +94,7 @@ diff -Naur solvers/maplesat/core/Solver.cc solvers/maple/core/Solver.cc
      vardata  .push(mkVarData(CRef_Undef, 0));
      activity_no_r  .push(rnd_init_act ? drand(random_seed) * 0.00001 : 0);
      activity_glue_r.push(rnd_init_act ? drand(random_seed) * 0.00001 : 0);
-@@ -182,14 +184,14 @@
+@@ -182,24 +184,24 @@
          for (int i = 0; i < ps.size(); i++) add_oc.push(ps[i]); }
  
      for (i = j = 0, p = lit_Undef; i < ps.size(); i++)
@@ -112,6 +112,18 @@ diff -Naur solvers/maplesat/core/Solver.cc solvers/maple/core/Solver.cc
          binDRUP('a', ps, drup_file);
          binDRUP('d', add_oc, drup_file);
  #else
+         for (int i = 0; i < ps.size(); i++)
+-            fprintf(drup_file, "%i ", (var(ps[i]) + 1) * (-2 * sign(ps[i]) + 1));
++            fprintf(drup_file, "%i ", var(ps[i]) * (-2 * sign(ps[i]) + 1));
+         fprintf(drup_file, "0\n");
+ 
+         fprintf(drup_file, "d ");
+         for (int i = 0; i < add_oc.size(); i++)
+-            fprintf(drup_file, "%i ", (var(add_oc[i]) + 1) * (-2 * sign(add_oc[i]) + 1));
++            fprintf(drup_file, "%i ", var(add_oc[i]) * (-2 * sign(add_oc[i]) + 1));
+         fprintf(drup_file, "0\n");
+ #endif
+     }
 @@ -233,7 +235,7 @@
      const Clause& c = ca[cr];
      assert(c.size() > 1);
@@ -121,7 +133,7 @@ diff -Naur solvers/maplesat/core/Solver.cc solvers/maple/core/Solver.cc
      if (strict){
          remove(ws[~c[0]], Watcher(cr, c[1]));
          remove(ws[~c[1]], Watcher(cr, c[0]));
-@@ -252,7 +254,7 @@
+@@ -252,12 +254,12 @@
  
      if (drup_file){
          if (c.mark() != 1){
@@ -130,6 +142,12 @@ diff -Naur solvers/maplesat/core/Solver.cc solvers/maple/core/Solver.cc
              binDRUP('d', c, drup_file);
  #else
              fprintf(drup_file, "d ");
+             for (int i = 0; i < c.size(); i++)
+-                fprintf(drup_file, "%i ", (var(c[i]) + 1) * (-2 * sign(c[i]) + 1));
++                fprintf(drup_file, "%i ", var(c[i]) * (-2 * sign(c[i]) + 1));
+             fprintf(drup_file, "0\n");
+ #endif
+         }else
 @@ -267,16 +269,16 @@
      detachClause(cr);
      // Don't leave pointers to free'd memory!
@@ -521,7 +539,7 @@ diff -Naur solvers/maplesat/core/Solver.cc solvers/maple/core/Solver.cc
      if (remove_satisfied)        // Can be turned off.
          removeSatisfied(clauses);
  
-@@ -834,9 +896,9 @@
+@@ -834,26 +896,27 @@
      assert(ca[cr].size() >= 2);
  
      Clause& c = ca[cr];
@@ -533,7 +551,9 @@ diff -Naur solvers/maplesat/core/Solver.cc solvers/maple/core/Solver.cc
              binDRUP('d', add_oc, drup_file); // 'add_oc' not 'c'.
  #else
              for (int i = 0; i < add_oc.size(); i++)
-@@ -845,15 +907,16 @@
+-                fprintf(drup_file, "%i ", (var(add_oc[i]) + 1) * (-2 * sign(add_oc[i]) + 1));
++                fprintf(drup_file, "%i ", var(add_oc[i]) * (-2 * sign(add_oc[i]) + 1));
+             fprintf(drup_file, "0\n");
  #endif
          }else
              printf("c Bug: removeClauseHack(). I don't expect this to happen.\n");
@@ -565,7 +585,7 @@ diff -Naur solvers/maplesat/core/Solver.cc solvers/maple/core/Solver.cc
                  c[l++] = c[k];
          assert(1 < l && l <= k);
  
-@@ -888,13 +951,13 @@
+@@ -888,17 +951,17 @@
              int m = c.mark();
              CRef cr = ca.alloc(add_tmp, learnt); // Caution! 'alloc' may invalidate the 'c' reference.
              if (learnt){
@@ -582,7 +602,12 @@ diff -Naur solvers/maplesat/core/Solver.cc solvers/maple/core/Solver.cc
                  binDRUP('a', add_tmp, drup_file);
  #else
                  for (int i = 0; i < add_tmp.size(); i++)
-@@ -914,7 +977,7 @@
+-                    fprintf(drup_file, "%i ", (var(add_tmp[i]) + 1) * (-2 * sign(add_tmp[i]) + 1));
++                    fprintf(drup_file, "%i ", var(add_tmp[i]) * (-2 * sign(add_tmp[i]) + 1));
+                 fprintf(drup_file, "0\n");
+ #endif
+             }
+@@ -914,17 +977,17 @@
          else            clauses_literals -= (k - l);
  
          if (drup_file && k != l){
@@ -591,6 +616,18 @@ diff -Naur solvers/maplesat/core/Solver.cc solvers/maple/core/Solver.cc
              binDRUP('a', c, drup_file);
              binDRUP('d', add_oc, drup_file);
  #else
+             for (int i = 0; i < c.size(); i++)
+-                fprintf(drup_file, "%i ", (var(c[i]) + 1) * (-2 * sign(c[i]) + 1));
++                fprintf(drup_file, "%i ", var(c[i]) * (-2 * sign(c[i]) + 1));
+             fprintf(drup_file, "0\n");
+ 
+             fprintf(drup_file, "d ");
+             for (int i = 0; i < add_oc.size(); i++)
+-                fprintf(drup_file, "%i ", (var(add_oc[i]) + 1) * (-2 * sign(add_oc[i]) + 1));
++                fprintf(drup_file, "%i ", var(add_oc[i]) * (-2 * sign(add_oc[i]) + 1));
+             fprintf(drup_file, "0\n");
+ #endif
+         }
 @@ -938,14 +1001,14 @@
  /*_________________________________________________________________________________________________
  |
@@ -634,7 +671,7 @@ diff -Naur solvers/maplesat/core/Solver.cc solvers/maple/core/Solver.cc
                      ca[cr].touched() = conflicts;
                  }else{
                      learnts_local.push(cr);
-@@ -996,7 +1059,7 @@
+@@ -996,11 +1059,11 @@
                  uncheckedEnqueue(learnt_clause[0], cr);
              }
              if (drup_file){
@@ -643,6 +680,11 @@ diff -Naur solvers/maplesat/core/Solver.cc solvers/maple/core/Solver.cc
                  binDRUP('a', learnt_clause, drup_file);
  #else
                  for (int i = 0; i < learnt_clause.size(); i++)
+-                    fprintf(drup_file, "%i ", (var(learnt_clause[i]) + 1) * (-2 * sign(learnt_clause[i]) + 1));
++                    fprintf(drup_file, "%i ", var(learnt_clause[i]) * (-2 * sign(learnt_clause[i]) + 1));
+                 fprintf(drup_file, "0\n");
+ #endif
+             }
 @@ -1013,9 +1076,9 @@
                  max_learnts             *= learntsize_inc;
  
@@ -957,7 +999,7 @@ diff -Naur solvers/maplesat/core/Solver.cc solvers/maple/core/Solver.cc
 +            binDRUP('a', learnt_clause, drup_file);
 +#else
 +            for (int i = 0; i < learnt_clause.size(); i++)
-+                fprintf(drup_file, "%i ", (var(learnt_clause[i]) + 1) * (-2 * sign(learnt_clause[i]) + 1));
++                fprintf(drup_file, "%i ", var(learnt_clause[i]) * (-2 * sign(learnt_clause[i]) + 1));
 +            fprintf(drup_file, "0\n");
 +#endif
 +        }
@@ -1051,7 +1093,7 @@ diff -Naur solvers/maplesat/core/Solver.cc solvers/maple/core/Solver.cc
                       && !seen[toInt(the_other)]
                       && undiscovered == !discovered[toInt(the_other)])
  //                     && (use_bin_learnts || !ca[ws[k].cref].learnt()))
-@@ -1450,8 +1660,8 @@
+@@ -1450,14 +1660,14 @@
                       failed = parent[toInt(failed)])
                      assert(failed != lit_Undef);
  
@@ -1062,6 +1104,13 @@ diff -Naur solvers/maplesat/core/Solver.cc solvers/maple/core/Solver.cc
                      assert(add_tmp.size() == 0);
                      add_tmp.push(~failed);
                      binDRUP('a', add_tmp, drup_file);
+                     add_tmp.clear();
+ #else
+-                    fprintf(drup_file, "%i 0\n", (var(~failed) + 1) * (-2 * sign(~failed) + 1));
++                    fprintf(drup_file, "%i 0\n", var(~failed) * (-2 * sign(~failed) + 1));
+ #endif
+                 }
+ 
 @@ -1501,14 +1711,14 @@
  }
  
