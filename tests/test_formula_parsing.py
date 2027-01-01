@@ -6,6 +6,39 @@ import pysat.formula as formula_mod
 from pysat.formula import CNF, WCNF, CNFPlus, WCNFPlus
 
 
+@pytest.fixture(params=[False, True] if formula_mod.pyformula_present else [False])
+def parser_backend(request, monkeypatch):
+    monkeypatch.setattr(formula_mod, 'pyformula_present', request.param)
+
+
+@pytest.mark.parametrize('formula, text', [
+    (CNF, 'p cnf 2 1\n1 2 0\n%\n0\n'),
+    (CNF, 'p cnf 2 2\n-1 0\n1 2\n'),
+    (CNFPlus, 'p cnf+ 2 1\n1 2\n'),
+    (WCNF, 'p wcnf 2 1 10\n10 1 2\n'),
+    (WCNF, 'p wcnf 2 1 10\n2 1 2\n'),
+    (WCNF, 'p wcnf 2 1 10\n-2 1 2\n'),
+    (WCNFPlus, 'p wcnf+ 2 1 10\nh 1 2\n'),
+    (WCNFPlus, 'p wcnf+ 2 1 10\n2 1 2\n'),
+    (WCNFPlus, 'p wcnf+ 2 1 10\n-2 1 2\n'),
+    (WCNFPlus, 'p wcnf+ 2 1 10\nh\n'),
+])
+def test_invalid_clause_terminator(parser_backend, formula, text):
+    with pytest.raises(ValueError):
+        formula(from_string=text)
+
+
+@pytest.mark.parametrize('formula, header, weight, attr', [
+    (CNF, 'cnf 2 2', '', 'clauses'),
+    (CNFPlus, 'cnf+ 2 2', '', 'clauses'),
+    (WCNF, 'wcnf 2 2 10', '10 ', 'hard'),
+    (WCNFPlus, 'wcnf+ 2 2 10', '10 ', 'hard'),
+])
+def test_valid_clause_terminators(parser_backend, formula, header, weight, attr):
+    text = f'p {header}\r\n{weight}0\r\n  \r\n{weight}1  -2  00  \r\n'
+    assert getattr(formula(from_string=text), attr) == [[], [1, -2]]
+
+
 def test_cnf_parser_comments_and_clauses():
     s = 'c hello\np cnf 3 2\n-1 2 0\n3 0\n'
     cnf = CNF(from_string=s)
@@ -36,7 +69,7 @@ def test_wcnf_parser_decimal_and_negative_weights():
     assert wcnf.nv == 3
 
 
-def test_cnfplus_parser_pb_and_cardinality():
+def test_cnfplus_parser_pb_and_cardinality(parser_backend):
     s = 'c plus\np cnf+ 5 3\n1 -2 3 0\n1 2 3 <= 1\nw 2*1 3*-4 1*5 >= 3\n'
     cnf = CNFPlus(from_string=s)
 
@@ -49,7 +82,7 @@ def test_cnfplus_parser_pb_and_cardinality():
     assert cnf.nv == 5
 
 
-def test_wcnfplus_parser_hard_soft_and_pb():
+def test_wcnfplus_parser_hard_soft_and_pb(parser_backend):
     s = (
         'c wplus\n'
         'p wcnf+ 5 4 10\n'

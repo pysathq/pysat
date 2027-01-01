@@ -295,6 +295,15 @@ except ImportError:  # for Python3
 
 #
 #==============================================================================
+def _parse_clause(items):
+    clause = list(map(int, items))
+    if not clause or clause.pop() != 0:
+        raise ValueError('clause must end with 0')
+    return clause
+
+
+#
+#==============================================================================
 class IDPool(object):
     """
         A simple manager of variable IDs. It can be used as a pool of integers
@@ -3466,7 +3475,7 @@ class CNF(Formula, object):
             line = line.rstrip()
             if line:
                 if line[0] not in comment_lead:
-                    self.clauses.append(list(map(int, line.split()[:-1])))
+                    self.clauses.append(_parse_clause(line.split()))
                 elif not line.startswith('p cnf '):
                     self.comments.append(line)
 
@@ -4271,16 +4280,17 @@ class WCNF(object):
                 if line[0] not in comment_lead:
                     w, items = line.split(sep=None, maxsplit=1)
                     w = parse_wght(w)
+                    cl = _parse_clause(items.split())
 
                     if w is None or w >= self.topw:
-                        self.hard.append(list(map(int, items.split()[:-1])))
+                        self.hard.append(cl)
                     elif w > 0:
-                        self.soft.append(list(map(int, items.split()[:-1])))
+                        self.soft.append(cl)
                         self.wght.append(w)
                     else:
                         # this clause has a negative weight
                         # it will be processed later
-                        negs.append(tuple([list(map(int, items.split()[:-1])), -w]))
+                        negs.append(tuple([cl, -w]))
                 elif not line.startswith('p wcnf '):
                     self.comments.append(line)
                 else: # expecting the preamble
@@ -4932,7 +4942,7 @@ class CNFPlus(CNF, object):
                     items = line.split()
 
                     if len(items) < 2 or items[-2] not in ('<=', '>='):  # normal case
-                        self.clauses.append(list(map(int, items[:-1])))
+                        self.clauses.append(_parse_clause(items))
                     else:  # atmost/atleast constraint
                         if items[0] == 'w':  # literals are weighted here
                             wght, lits = list(map(list, zip(*[map(int, pair.split('*')) for pair in items[1:-2]])))
@@ -5516,9 +5526,9 @@ class WCNFPlus(WCNF, object):
                 if line[0] not in comment_lead:
                     items = line.split()
 
-                    if items[-2] not in ('<=', '>='):  # normal case
+                    if len(items) < 2 or items[-2] not in ('<=', '>='):  # normal case
                         w = parse_wght(items[0])
-                        cl = list(map(int, items[1:-1]))
+                        cl = _parse_clause(items[1:])
 
                         if w is None or w >= self.topw:
                             self.hard.append(cl)
